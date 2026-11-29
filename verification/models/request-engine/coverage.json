@@ -26,7 +26,7 @@
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/core/test/shared-immutable-read.test.ts": "7f5d980fbfcfb381327b565c48c8928e8c62ac76184bb18f4b0f04b640113658",
     "packages/core/test/sdk-immutable-read.node.test.ts": "1299fc1040200740bfe86723fe1492b33ac44811d0b343a7bcf5a5a8bee87fd2",
-    "scripts/sdk-source-fixture.mjs": "49b345dfd177acb1f5199e3f0c99538edc20fbb5f145bf4d9f2a64f440d5c6c3",
+    "scripts/sdk-source-fixture.mjs": "2daf8fec4d66e82ab00c3827e9bdff0ffc014d43c2d1b3753f0752beaa091ff8",
     "vitest.config.ts": "6c09c15c30f5101e877e73f3e61b3564551a36771dee9c39419813f6775df303",
     "packages/core/src/shared-current-resource.ts": "6e2ccfacd1bcdc1955c9a6d084e59f95178b4c07b0e3f3ae596ad483f255c4d8",
     "packages/core/test/shared-current-fixture.ts": "6d22c8459b7629a97d44754f68e4cf9e478f3857e04a94950245033f8cb98862",
@@ -808,5 +808,16 @@
       }
     ],
     "scope": "Reviewed the actual diff: native SQLite loads only at the existing database constructors. The service owner transaction, producer lifetime, distribution transaction, authorization and publication guards are unchanged. Import-only SDK/management/ref and offline CLI entry points no longer initialize SQLite; the warning-suppression workaround is removed. The existing native service regression now also rejects a second live owner before testing SIGKILL recovery. The controlled Source fixture retains a failed consumer startup while awaiting all owned consumer shutdowns, releasing held requests and closing its HTTP listener; its new actual missing-entrypoint test verifies the original error and closed listener. Renamed fixture scenarios describe unprepared current registered facts and add no compatibility alias. Only mapped, inspected source identities change. Finite models, configuration and rule inventories, mutation targets and tool pins are unchanged. Loading-time behavior and fixture cleanup are concrete regressions, not additional finite-model properties or proof of a new formal run."
+  },
+  "ah1370_owned_fixture_scheduler_review": {
+    "reviewed_from": "924d8278ff29a15285ca12082ba8fe8d076fc8da",
+    "changed_files": [
+      {
+        "path": "scripts/sdk-source-fixture.mjs",
+        "before": "49b345dfd177acb1f5199e3f0c99538edc20fbb5f145bf4d9f2a64f440d5c6c3",
+        "after": "2daf8fec4d66e82ab00c3827e9bdff0ffc014d43c2d1b3753f0752beaa091ff8"
+      }
+    ],
+    "scope": "The existing controlled consumer fixture now rejects a missing or relative scheduler root before importing the client or spawning a process. This closes an actual isolation gap in two installed-package verification callers, which now explicitly pass their owned scheduler. The existing fixture regression observes actual child_process.spawn and proves both invalid inputs start zero children. All current fixture callers were checked for the explicit root. Production service scheduling, queue ownership, request guards, finite models, cases, rule inventories and mutations are unchanged. These exact file hashes bind reviewed fixture source and concrete isolation regressions; they do not claim a new finite-model property or inherit an earlier CI result."
   }
 }
