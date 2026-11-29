@@ -93,8 +93,11 @@ SQLite lock excludes another service for the same roots. The private Unix socket
 binds exact roots, protocol version and credential/origin fingerprint. Changing
 a client cwd, Git PATH or token cannot reconfigure the running service; a real
 credential mismatch is explicit. There is no detached fallback owner.
-Consumer and management requests share the existing user request scheduler;
-choosing a different content Store does not create a new quota queue.
+Consumer and management requests share the existing user request scheduler.
+The supervisor preserves an explicit `NTN_SKILLS_SCHEDULER_ROOT`; otherwise it
+leaves the variable unset so core selects the OS user account's
+`.local/state/ntn-skills/request-engine`. Content Store roots and an overridden
+`HOME` do not choose a separate quota queue.
 
 The sole service wire format is version 2 at `/v2/consumer`. Its NDJSON frames
 bind the request ID, method, roots and protocol version. Foreground content

@@ -1,8 +1,11 @@
 import { createServer, type ServerResponse } from "node:http"
-import { mkdtemp, realpath } from "node:fs/promises"
+import { mkdtemp, realpath, mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { expect, test } from "vitest"
+import { dirname, join } from "node:path"
+import { expect, test, vi } from "vitest"
+import childProcess, { execFile } from "node:child_process"
+import { syncBuiltinESMExports } from "node:module"
+import { installConsumerService } from "../src/consumer-service-supervisor.ts"
 import { fail } from "../../core/src/model.ts"
 import { consumerServicePaths } from "../src/consumer-service-paths.ts"
 import {
@@ -69,6 +72,82 @@ async function reply(
     expect(failures).toEqual([])
   }
 }
+
+test.each(["default scheduler", "explicit scheduler", "private entrypoint"])(
+  "consumer supervisor preserves the queue boundary: %s",
+  async (mode) => {
+    await reply(
+      (input, response) => {
+        expect(["status", "stop"].includes(input.method)).toBe(true)
+        response.end(
+          frame(input, { type: "result", result: { running: input.method === "status" } }),
+        )
+      },
+      async (options) => {
+        const root = dirname(consumerServicePaths(options.env).root)
+        const home = join(root, "home")
+        const entrypoint = join(
+          home,
+          mode === "private entrypoint"
+            ? "notion-skills-environments/task"
+            : ".local/share/retained-cli",
+          "cli.mjs",
+        )
+        await mkdir(dirname(entrypoint), { recursive: true })
+        await writeFile(entrypoint, "// retained package entrypoint fixture\n")
+        const scheduler = mode === "explicit scheduler" ? join(root, "shared-scheduler") : undefined
+        const env = { ...options.env, HOME: home, NTN_SKILLS_SCHEDULER_ROOT: scheduler }
+        const calls: string[] = []
+        const previousEntrypoint = process.argv[1]
+        const execute = vi
+          .spyOn(childProcess, "execFile")
+          .mockImplementation((file, args, _options, callback) => {
+            if (
+              !["/bin/launchctl", "systemctl"].includes(file) ||
+              !Array.isArray(args) ||
+              typeof callback !== "function"
+            )
+              throw new Error("Unexpected supervisor command invocation")
+            calls.push(file)
+            callback(null, "", "")
+            return new childProcess.ChildProcess()
+          })
+        syncBuiltinESMExports()
+        try {
+          // Refuse to exercise the producer unless every OS command is intercepted.
+          expect(Object.is(execFile, execute)).toBe(true)
+          process.argv[1] = entrypoint
+          if (mode === "private entrypoint") {
+            await expect(installConsumerService(env)).rejects.toMatchObject({
+              code: "SERVICE_INSTALL_UNSTABLE_PATH",
+            })
+            expect(calls.length).toBe(0)
+            return
+          }
+          const result = await installConsumerService(env)
+          expect(result.status).toEqual({ running: true })
+          expect(result.definition.startsWith(home + "/")).toBe(true)
+          const definition = await readFile(result.definition, "utf8")
+          const configuredScheduler =
+            process.platform === "darwin"
+              ? /<key>NTN_SKILLS_SCHEDULER_ROOT<\/key><string>([^<]*)<\/string>/.exec(
+                  definition,
+                )?.[1]
+              : /^Environment="NTN_SKILLS_SCHEDULER_ROOT=([^"\n]*)"$/m.exec(definition)?.[1]
+          expect(configuredScheduler).toBe(scheduler)
+          expect(definition.includes(entrypoint)).toBe(true)
+          expect((await stat(result.definition)).mode & 0o777).toBe(0o600)
+          expect(calls.length > 0).toBe(true)
+        } finally {
+          if (previousEntrypoint === undefined) process.argv.splice(1, 1)
+          else process.argv[1] = previousEntrypoint
+          execute.mockRestore()
+          syncBuiltinESMExports()
+        }
+      },
+    )
+  },
+)
 
 test("consumer IPC v2 decodes split UTF-8 and reports one terminal result", async () => {
   await reply(

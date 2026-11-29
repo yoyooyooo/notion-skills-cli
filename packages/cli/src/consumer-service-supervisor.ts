@@ -31,7 +31,6 @@ function serviceEnvironment(env: ServiceEnvironment) {
     NTN_SKILLS_HOME: paths.root,
     NTN_SKILLS_CONFIG_HOME: paths.configRoot,
     NTN_SKILLS_CACHE_HOME: paths.cacheRoot,
-    NTN_SKILLS_SCHEDULER_ROOT: env.NTN_SKILLS_SCHEDULER_ROOT ?? join(paths.root, "request-engine"),
   }
 }
 async function awaitService(env: ServiceEnvironment, timeout = 10000) {
