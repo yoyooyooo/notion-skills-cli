@@ -101,6 +101,7 @@ const publicFiles = [
   "THIRD_PARTY_NOTICES.md",
   "docs/README.md",
   "docs/current-contract.md",
+  "docs/local-distribution.md",
   "docs/library-roots.md",
   "docs/library-root-migration.md",
   "docs/usage.md",
