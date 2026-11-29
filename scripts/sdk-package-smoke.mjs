@@ -109,9 +109,9 @@ const directoryRef = (ref) => {
   url.searchParams.delete("file_id")
   return url.href
 }
-const input = (target) => ({ version: 1, targets: [target], purpose: "use" })
+const input = (target) => ({ version: 2, targets: [target], purpose: "use" })
 const resourceInput = (refs, budget = {}) => ({
-  version: 1,
+  version: 2,
   refs,
   budget: { maxFiles: refs.length, maxBytes: 4096, timeBudgetMs: 30000, ...budget },
 })
@@ -152,10 +152,10 @@ try {
   const manifest = require("ntn-skills/package.json")
   packageVersion = manifest.version
   const cli = require.resolve("ntn-skills/dist/ntn-skills.js")
-  assert.equal(sdk.SDK_VERSION, 3)
+  assert.equal(sdk.SDK_VERSION, 4)
   assert.equal(sdk.SKILL_REF_VERSION, 2)
-  assert.equal(sdk.CONSUMER_CONTRACT_VERSION, 1)
-  assert.equal(sdk.RESOURCE_READ_CONTRACT_VERSION, 1)
+  assert.equal(sdk.CONSUMER_CONTRACT_VERSION, 2)
+  assert.equal(sdk.RESOURCE_READ_CONTRACT_VERSION, 2)
   assert.equal(management.MANAGEMENT_VERSION, 1)
   assert.equal(management.PACKAGE_VERSION, packageVersion)
   assert.equal(Object.hasOwn(sdk, "checkSources"), false)
@@ -214,6 +214,14 @@ try {
       "decodeConsumeResult",
       "decodeResourceReadResult",
       "compareNativeMarkdown",
+      "readLocalView",
+      "readInstalled",
+      "consumeInstalled",
+      "reserveLocalSelection",
+      "commitLocalSelection",
+      "releaseLocalSelection",
+      "serviceStatus",
+      "serviceSync",
     ])
       assert.equal(typeof sdk[name], "function")
     assert.equal(
@@ -248,7 +256,7 @@ try {
     )
     await writeFile(
       join(root, "sdk-contract.ts"),
-      `import { SDK_VERSION, selectLibrary, resolveLibrary, consume, readSkill, listSkill, readResources, type ConsumeOptions } from 'ntn-skills/sdk';\nimport { MANAGEMENT_VERSION, checkSources, syncSources, currentSourceSyncExitCode, type SourceSyncInput, type ManagementOptions } from 'ntn-skills/management';\nimport { SKILL_REF_VERSION, parseSkillRef, bindSkillRef, formatSkillRef, type SkillKey } from 'ntn-skills/ref';\nconst refVersion: 2 = SKILL_REF_VERSION;\nconst bound = bindSkillRef(parseSkillRef('skill://architect'), '11111111-1111-4111-8111-111111111111');\nconst owner: SkillKey = bound.owner;\nconst uri: string = formatSkillRef(bound);\nconst version: 3 = SDK_VERSION;\nconst managementVersion: 1 = MANAGEMENT_VERSION;\nconst options: ConsumeOptions = { env: {}, library: '${fixture.library_id}' };\nconst selected: Promise<string> = selectLibrary(options);\nvoid resolveLibrary(options).then(library => { const root: string = library.library_id; });\nconst managementOptions: ManagementOptions = { env: {} };\nconst synchronization: SourceSyncInput = { library: '${fixture.library_id}', source_ids: ['fixture'], manager_id: 'installed-fixture', execution_id: '${"a".repeat(64)}' };\nvoid checkSources({ library: synchronization.library, source_ids: synchronization.source_ids }, managementOptions);\nvoid syncSources(synchronization, managementOptions).then(currentSourceSyncExitCode);\nvoid consume({version:1,targets:['${fixture.root_page_id}'],purpose:'use'}, options);\nvoid readSkill('${fixture.root_page_id}', options);\nvoid listSkill('${fixture.root_page_id}', options);\nvoid readResources({version:1,refs:[]}, options);\n// @ts-expect-error removed SDK option\nconst removed: ConsumeOptions = { readOnly: true };\n// @ts-expect-error removed database selector\nconst removedDatabase: ConsumeOptions = { database: '${fixture.database}' };\n// @ts-expect-error management requires explicit owner and execution\nconst missingSyncIdentity: SourceSyncInput = { library: '${fixture.library_id}', source_ids: ['fixture'] };\n// @ts-expect-error management remains a separate capability\nimport { syncSources as consumerSync } from 'ntn-skills/sdk';\n// @ts-expect-error retired Source management API\nimport { planSourceRefresh } from 'ntn-skills/sdk';\n`,
+      `import { SDK_VERSION, selectLibrary, resolveLibrary, consume, readSkill, listSkill, readResources, type ConsumeOptions } from 'ntn-skills/sdk';\nimport { MANAGEMENT_VERSION, checkSources, syncSources, currentSourceSyncExitCode, type SourceSyncInput, type ManagementOptions } from 'ntn-skills/management';\nimport { SKILL_REF_VERSION, parseSkillRef, bindSkillRef, formatSkillRef, type SkillKey } from 'ntn-skills/ref';\nconst refVersion: 2 = SKILL_REF_VERSION;\nconst bound = bindSkillRef(parseSkillRef('skill://architect'), '11111111-1111-4111-8111-111111111111');\nconst owner: SkillKey = bound.owner;\nconst uri: string = formatSkillRef(bound);\nconst version: 4 = SDK_VERSION;\nconst managementVersion: 1 = MANAGEMENT_VERSION;\nconst options: ConsumeOptions = { env: {}, library: '${fixture.library_id}' };\nconst selected: Promise<string> = selectLibrary(options);\nvoid resolveLibrary(options).then(library => { const root: string = library.library_id; });\nconst managementOptions: ManagementOptions = { env: {} };\nconst synchronization: SourceSyncInput = { library: '${fixture.library_id}', source_ids: ['fixture'], manager_id: 'installed-fixture', execution_id: '${"a".repeat(64)}' };\nvoid checkSources({ library: synchronization.library, source_ids: synchronization.source_ids }, managementOptions);\nvoid syncSources(synchronization, managementOptions).then(currentSourceSyncExitCode);\nvoid consume({version:2,targets:['${fixture.root_page_id}'],purpose:'use'}, options);\nvoid readSkill('${fixture.root_page_id}', options);\nvoid listSkill('${fixture.root_page_id}', options);\nvoid readResources({version:2,refs:[]}, options);\n// @ts-expect-error removed SDK option\nconst removed: ConsumeOptions = { readOnly: true };\n// @ts-expect-error removed database selector\nconst removedDatabase: ConsumeOptions = { database: '${fixture.database}' };\n// @ts-expect-error management requires explicit owner and execution\nconst missingSyncIdentity: SourceSyncInput = { library: '${fixture.library_id}', source_ids: ['fixture'] };\n// @ts-expect-error management remains a separate capability\nimport { syncSources as consumerSync } from 'ntn-skills/sdk';\n// @ts-expect-error retired Source management API\nimport { planSourceRefresh } from 'ntn-skills/sdk';\n`,
     )
     await command([
       process.execPath,
@@ -286,12 +294,17 @@ try {
     env: {
       ...env,
       NOTION_API_BASE_URL: source.origin,
+      NTN_SKILLS_HOME: join(root, name, "state"),
+      NTN_SKILLS_CONFIG_HOME: join(root, name, "config"),
+      NTN_SKILLS_CACHE_HOME: join(root, name, "cache"),
       NTN_SKILLS_SCHEDULER_ROOT: join(root, "scheduler"),
     },
     metrics: true,
     ...extra,
   })
   const shared = options("current")
+  await mkdir(shared.cwd, { recursive: true })
+  await source.startConsumer(shared.env, { entrypoint: cli })
   await test("installed-library-selection-is-local-and-fresh", "current", async () => {
     const configRoot = join(root, "selection-config")
     await mkdir(configRoot)
@@ -588,6 +601,8 @@ try {
         const selectedOptions = options(`${operation}-${stage}`, {
           onRequestMetrics: (value) => reports.push(value),
         })
+        await mkdir(selectedOptions.cwd, { recursive: true })
+        await source.startConsumer(selectedOptions.env, { entrypoint: cli })
         let request = input(fixture.root_page_id)
         if (operation === "readResources") {
           const observed = await sdk.readSkill(fixture.root_page_id, selectedOptions)
@@ -603,30 +618,46 @@ try {
           path: operation === "consume" ? "/v1/users/me" : recordsPath,
           afterHeaders: stage === "body",
         })
-        const controller = new AbortController()
-        const running = sdk[operation](request, { ...selectedOptions, signal: controller.signal })
-        await bounded(
-          Promise.race([
-            hold.reached,
-            running.then((result) => {
-              throw new Error(
-                `Operation ended before the controlled request: ${JSON.stringify(result)}`,
-              )
-            }),
-          ]),
-        )
-        controller.abort()
-        const result = await bounded(running)
-        assert.equal(result.status, "cancelled")
-        noWrites(result)
-        const closed = await bounded(hold.closed)
-        assert.equal(closed.terminal, "aborted")
-        assert.equal(reports.length, 1)
-        assert.equal(reports[0].in_flight, 0)
-        const retry = await sdk[operation](request, selectedOptions)
-        assert.equal(retry.status, "ready", JSON.stringify(retry))
-        noWrites(retry)
-        return { transport_closed: true, in_flight_after_cancel: 0, retry: "ready" }
+        try {
+          const controller = new AbortController()
+          const running = sdk[operation](request, { ...selectedOptions, signal: controller.signal })
+          await bounded(
+            Promise.race([
+              hold.reached,
+              running.then((result) => {
+                throw new Error(
+                  `Operation ended before the controlled request: ${JSON.stringify(result)}`,
+                )
+              }),
+            ]),
+          )
+          controller.abort()
+          const result = await bounded(running)
+          assert.equal(result.status, "cancelled")
+          noWrites(result)
+          assert.equal(reports.length, 1)
+          assert.equal(reports[0], null, "A detached caller has no producer completion metrics")
+          assert.ok((await sdk.serviceStatus(selectedOptions)).active > 0)
+          hold.release()
+          const closed = await bounded(hold.closed)
+          assert.equal(
+            closed.terminal,
+            "finished",
+            "The independent service still owns acquisition",
+          )
+          await bounded(
+            (async () => {
+              while ((await sdk.serviceStatus(selectedOptions)).active > 0)
+                await new Promise((resolve) => setTimeout(resolve, 10))
+            })(),
+          )
+          const retry = await sdk[operation](request, selectedOptions)
+          assert.equal(retry.status, "ready", JSON.stringify(retry))
+          noWrites(retry)
+          return { caller_cancelled: true, service_producer_completed: true, retry: "ready" }
+        } finally {
+          hold.release()
+        }
       })
   await idle()
   assert.deepEqual(source.unexpected, [])
