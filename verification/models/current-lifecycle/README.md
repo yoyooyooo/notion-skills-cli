@@ -31,12 +31,12 @@ CurrentLifecycle 正例为 content/projection/restore 三个配置；四个反�
 SourceSync 有 fresh/resume/projection/foreign 四个正例和七个故意缺陷配置。
 SourceSyncProgress 有 full/resume/hard/completion/foreign-completion 五个正例和八个故意缺陷配置。
 LibraryLifecycle 有一个正例和十三个故意缺陷配置；上述四个模型共 45 个配置。
-智能缓存五个模型另有 16 个配置；SourceMaterialization 七个与 SourceWriterSettlement 九个配置加入后，加上 SourceMemberAdmission 的两个正例和六个反例，完整套件共 85 个配置。
+智能缓存五个模型另有 16 个配置；SourceMaterialization 七个与 SourceWriterSettlement 九个配置加入后，加上 SourceMemberAdmission 的两个正例和六个反例，加上本地分发的两个模型，完整套件共 102 个配置。
 同一模型的每个配置检查同一份完整规则清单，expected_broken 独立维护。
 缺工具、规则遗漏、cut、超时和解析异常都不算通过。
 
 单独定位时使用 `--model SourceSync`、`--model SourceSyncProgress` 或 `--model LibraryLifecycle`；
-完整 current-lifecycle 组运行十一个模型的全部配置。
+完整 current-lifecycle 组运行十三个模型的全部配置。
 新增 ObservationSafety、ClosureEvidence、SelectionPins、AdmissionProgress 和 InformationLimit
 也可通过 `--model` 运行各自全部正负配置；合同与实现绑定状态以 coverage 为准。
 
@@ -303,3 +303,31 @@ view 按内容 owner、finite intent 和 current read 展开并行区域；相�
 CurrentLifecycle 没有枚举 Source 父子游标；SourceSync 的抽象 child 步骤不等于持久投影/批次前缀，后者由 SourceSyncProgress 在上述范围内单独检查。
 三者均未枚举完整多文件/owner 写入、schema 升级、multipart、SQLite 崩溃、跨机 CAS、
 精确 path/hash/mode、自然语言、Pi 会话及 provider 行为。它们沿各自现役入口验证，不由本套件代填。
+
+## 本地分发和引用交接
+
+`LocalDistribution` 的九个配置检查 D/serving 原子接纳、完整 Requires 目标世代、
+迟到安装、Default off/on、旧完整内容的 metadata+bytes 一致性、未知观察和 S 最终
+revision fence。它从一份完整可用内容开始，有限到一个 root、一个 Requires、一次
+准备和一次投影；它不证明任意图大小、循环检测或文件系统耐久。
+
+`ReferenceHandoff` 的八个配置检查 producer 到 V 或 candidate 的交接、请求接纳、
+candidate 到期、live/paused/unknown 保护、确认退出后才开始恢复、实际 S 和未结 OP。
+时钟 0..4、候选一 tick、恢复两 tick 只是有限域，不能改变实际十分钟与一天策略。
+producer 无 finally 的退出、实际 PID/birth 身份和文件安装阶段由真实进程测试承担。
+两模型不宣称请求一定完成，也不把 Idle/NoDeadlock 当条件进展证明。
+
+实际守卫变异沿原 `scripts/check-formal-mutations.py` 运行：
+
+| Case | 实际移除的守卫 | 原行为断言 |
+| --- | --- | --- |
+| distribution-complete-files | 发布前完整文件验证 | entry-ready 不能进入 V/S |
+| distribution-required-basis | Requires target 与 generation 比较 | 依赖观察变化后迟到安装不发布 |
+| distribution-candidate-expiry | commit 的 deadline 检查 | 过期候选清除且拒绝 pin |
+| distribution-live-pin | live 引用改为活动时间 TTL | SIGSTOP 的存活进程仍受保护 |
+| distribution-exit-window | 从旧 updated_at 算退出窗 | 刚确认退出仍有完整恢复窗口 |
+| distribution-actual-s | 实际软链目标保护 | V 已撤销但 S 尚在时不能回收 |
+
+运行 `--case NAME` 可定位已审变异，重复参数选择多项；未指定才执行全 suite。
+每项使用隔离副本，保留原件、mutant 和真实断言失败，恢复原字节再通过。
+源码哈希绑定的是已审实现，模型 PASS 和代码回放各有自己的运行回执。

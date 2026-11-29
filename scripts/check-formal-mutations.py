@@ -8,6 +8,7 @@ from formal_source_identity import source_identity
 parser = argparse.ArgumentParser()
 parser.add_argument("--suite", choices=["request-engine", "current-lifecycle", "notion-mcp-auth", "notion-mcp-search", "skill-reference"], required=True)
 parser.add_argument("--out", type=Path, required=True)
+parser.add_argument("--case", action="append", default=[], help="Run named reviewed cases; omit for the full suite")
 args = parser.parse_args()
 repo = Path(__file__).resolve().parents[1]
 assert args.out.is_absolute(), "--out must be an owned absolute path"
@@ -162,6 +163,31 @@ source_pending_bypass = [
      'false && parent !== undefined &&\n      (own?.phase !== "content" ||'),
 ]
 lifecycle_cases = [
+    ("distribution-complete-files", "packages/core/src/local-distribution.ts",
+     [("          complete: true,\n        })\n        if (installed.manifest.record.id", "          complete: false,\n        })\n        if (installed.manifest.record.id")],
+     "packages/core/test/local-distribution.node.test.ts",
+     "Default requires every real file", "CompleteGraphBeforeServing"),
+    ("distribution-required-basis", "packages/core/src/local-distribution.ts",
+     [("current.target !== observation.target ||\n            current.generation !== observation.generation ||",
+       "false ||")],
+     "packages/core/test/local-distribution.node.test.ts",
+     "Requires observations participate", "NoLatePublication"),
+    ("distribution-candidate-expiry", "packages/core/src/local-distribution.ts",
+     [("reservation.expires_at === null || reservation.expires_at <= Date.now()", "false")],
+     "packages/core/test/local-distribution.node.test.ts",
+     "expired unaccepted candidates clear atomically", "ExpiredCandidateCannotCommit"),
+    ("distribution-live-pin", "packages/core/src/local-distribution.ts",
+     [("const retain = closed === null || now - closed < recovery", "const retain = now - value.updated_at < recovery")],
+     "packages/core/test/local-distribution.node.test.ts",
+     "live and suspended clients are never expired", "ProtectedContentExists"),
+    ("distribution-exit-window", "packages/core/src/local-distribution.ts",
+     [("value.closed_at ?? (confirmedDead ? now : null)", "value.closed_at ?? (confirmedDead ? value.updated_at : null)")],
+     "packages/core/test/local-distribution.node.test.ts",
+     "live and suspended clients are never expired", "ProtectedContentExists"),
+    ("distribution-actual-s", "packages/core/src/local-distribution.ts",
+     [("if (parts.length === 2 && parts[1] === \"tree\" && validId(parts[0] ?? \"\"))", "if (false)")],
+     "packages/core/test/local-distribution.node.test.ts",
+     "unfinished management operations and actual lagging S", "ProtectedContentExists"),
     ("source-member-capability", "packages/core/src/shared-current-source-input.ts",
      [('    input.patch !== undefined ||\n'
        '    input.member_patches?.[memberKey] !== undefined ||\n'
@@ -453,11 +479,16 @@ if args.suite in ("notion-mcp-search", "skill-reference"):
     inventory_cases[args.suite] = reviewed_cases
 cases = {"request-engine": request_cases, "current-lifecycle": lifecycle_cases,
          "notion-mcp-auth": auth_cases, **inventory_cases}[args.suite]
+if args.case:
+    requested = set(args.case)
+    assert requested <= {case[0] for case in cases}, "Unknown reviewed mutation case"
+    cases = [case for case in cases if case[0] in requested]
 originals = out / "originals"
 originals.mkdir()
 results = []
 summary = {
     "complete": False, "passed": False, "suite": args.suite,
+    "selected_cases": [case[0] for case in cases],
     "fixture": str(fixture), "source_commit": coverage.get("synchronized_commit", coverage.get("source_base")),
     **identity,
     "verifier_sha256": sha(Path(__file__).read_bytes()),

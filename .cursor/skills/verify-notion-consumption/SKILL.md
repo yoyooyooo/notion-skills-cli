@@ -9,7 +9,7 @@ description: "验证 ntn-skills 当前完整目录、有界元数据、正文与
 
 ## Launch
 
-从仓库根执行，复用 [共用 Launch](../verify-ntn-skills/references/harness.md#launch)。独立消费者不复制作者 Store。安装检查使用实际 bin/SDK，移除开发 override；scope、凭据、endpoint 和 freshness 保持相同。
+从仓库根执行，复用 [共用 Launch](../verify-ntn-skills/references/harness.md#launch)。独立消费者不复制作者 Store。公开 SDK 在线夹具必须显式启动独立消费服务（现有 sdk-source-fixture.startConsumer），不能改用 private direct module 冒充客户端验收。安装检查使用实际 bin/SDK，移除开发 override；scope、凭据、endpoint 和 freshness 保持相同。
 
 ## Doctor
 
@@ -31,7 +31,7 @@ bun test packages/core/test/shared-current-index.test.ts packages/core/test/shar
    精确 child403 只归因已观察的 physical path；库级 claim 拒绝、未知或不匹配 path 不得误伤 root/其他 scope。physical 拒绝先于 alias 读取及 stable 写入持久化；分别注入后两步故障。用实际 SQLite 验 alias 退休、clear、迟到 grant，以及同 stable 两个正文版本的 fresh 恢复；逐个 pin 核原 hash。physical 授权槽不成为第二份正文 cache status。
 6. 相对文件留在选定 owner；跨 Skill 路径需要可靠 containing-file Source 证据或完整身份引用，不能按缓存布局补全。沿 [引用验证](../verify-ntn-skills/features/skill-reference.md) 检查两库重叠、正文 Library 上下文、固定 manifest 的 owner/path/entrypoint 与缺失拒绝。Source 文件不必有 Notion File 投影行。整包 export 与单文件 read --output 分别核 bytes/path/mode；任意多路径 export 尚未公开，不发明选项。
 7. 真实公开 list/read/use/files/export 的语义写计数均为 0。Notion query POST 是读；Record 创建、投影、adoption 和清理都是写。
-8. SDK 的完整 `options.env` 同时约束配置和实际 Git 子进程；并发 operation 不共享可变环境。公共 consume 的接线必须有受控 Source/实际 shim 证据，单独测试 runtime 不能代替。
+8. 服务启动时的完整环境约束配置与实际 Git 子进程；每个独立 Store 的用户服务环境不得串用。客户端 `options.env` 只选择本地根与凭据身份，不重配运行中服务。同 Store 凭据或 API origin 不符必须 SERVICE_SCOPE_MISMATCH；显式停服并按新环境重启后才能更换身份。公共 consume 必须经过实际服务和受控 Source/Git shim，不能以 private direct module 或 runtime 单测代替。
 9. 取消不只检查 SDK 返回。POSIX Git 主进程及其自有进程组须收束，包括主进程先退、孙进程忽略 SIGTERM 的情况；保留原取消原因、2 秒强杀边界和 stderr 保密。不改认证或延长预算制造通过。
 10. 持久 current evidence 绑定精确 scope、实际读到的 page/Files/Sources/relations 指纹与单调事实 epoch。已观察变化立即阻断旧 current；unknown、失败或重复 unchanged 不恢复旧资格、不反复制造失效。旧 observation 缺完整 proof 时补验，不能由 schema 迁移抬升；原 pin 与合法不可变对象保留。最终 root 与所有 Requires 的读集在一次实际 SQLite 检查中共同核事实、权限和退休记录。候选展示、单页 unchanged、根成功均不能替代该准入。
 
@@ -76,6 +76,46 @@ node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/
 缓存、变化证据、TTL、库选择、启动/SDK 次序或跨会话复用变化，按 [T01 合同入口](../../../verification/skill-domains.json) 交接 Broker integration：执行 `notion-sdk-pi.mjs` 的 `http-warm-restart`、`http-warm-directory-expired`、`http-smart-revalidate` 和 `http-smart-current`，再沿 `verify-pi-daily-installation.mjs cache-plan/cache-run` 复验普通安装。核新 PID/session、准确的 snapshot/校验时间、完整根与 Requires 的实际 provider 全文，并将目录 HTTP、metadata 续证和正文下载分开；已观察 Required 变化后取消/429 不得回退旧 current，原已接纳 pin 不升级。这里的 SDK 通过只记局部覆盖，不能记作 T01 host 通过。 原生根引用待物化 Source Requires 的交错还必须沿 `source-materialize-native-root` 检查：管理前已选过原生正文、管理后强制 consume，再在五分钟内启动新 Pi，原生根与 Source Requires 都须复用，且该暖读阶段的全部前后台远端请求为 0。
 
 安装层复用 [portable-export-package-consumption](../verify-ntn-skills/features/portable-export-package-consumption.md) 的实际包入口。旧远端恢复或已退出命令的步骤不可继承；包未切换记缺口。Pi 由 Broker integration 沿 AH-1197/AH-637/AH-1198 验；AH-1063 仅为历史基线，不扩 OMP/Tern。
+
+## 本地分发与独立服务
+
+执行真实文件、跨进程引用和独立 daemon 的既有 Node 入口：
+
+```sh
+node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/local-distribution.node.test.ts packages/cli/test/consumer-service.node.test.ts
+```
+
+核同一 Store 的 manifest/tree 与实际 S 软链，完整文件 hash/bytes/mode、Requires
+闭包、entry-ready 非 Default、完整 Default、普通更新保留旧 metadata+bytes、
+Default-off 原子撤下 V、重新开启不自动恢复旧 serving、依赖变化/迟到完成拒绝。
+先显式消费非 Default，再开启 Default，必须用新 D 的当前证据完成安装，不能把旧
+record 挂到新目录。scope/target 已知拒绝与未知观察分开；partial 不能宣称完整。
+
+引用回放必须包含 producer→candidate→accepted pin、过期 candidate 的持久删除、
+取消/handled 无新 pin、旧 accepted pin 保留、SIGSTOP/live/unknown 不按活动时间过期、
+确认退出时才开始恢复窗口、实际 S 落后 V、未结 OP、实际 SQLite 锁竞争与 GC。
+`ctl cache gc` 和后台 collection 共用此屏障；没有 `--online` 清理旁路。
+
+服务应单独于 Pi 运行，真实 lifetime lock 拒绝第二 owner，SIGKILL 后新进程可恢复。
+停服务后已安装 Default、固定选择及 builtin 应离线可用；明确远端请求应报告
+SERVICE_UNAVAILABLE。SDK import、冷 Pi、本地 miss 都不能启动服务或直接远端回退。
+固定 scalar、batch、files 与 export 验收必须有不传 offline 的普通调用，确认无 RPC、
+HTTP 为零、metrics 回调恰好一次；缺少已声明支持文件时才交服务。固定同 owner 相对引用
+保留选择；跨 member Source 路径可明确申请 current contribution map。已知拒绝、损坏、
+缺 manifest 不得转成远端修复。真正 lazy 资源的排队时间必须计入原请求总预算。
+通过受控请求原件核两 waiter 共享实际工作、独立取消和迟到结果释放。
+
+形式检查复用 `verify-formal.mjs --suite current-lifecycle --model LocalDistribution`
+与 `--model ReferenceHandoff`。沿原 tool-lock 和全量规则清单运行各自全部正反配置；
+新模型不替代旧 current writer、freshness 或 Source finite-operation 的义务。
+`check-formal-mutations.py --suite current-lifecycle --case distribution-complete-files`
+等指定已审 case 可以定位；省略 `--case` 才是全 suite。真实 mutation 必须
+baseline 通过、行为断言抓到 mutant、恢复原字节后通过。所有首败保留。
+
+成本使用同一时间窗的真实 HTTP ledger 和服务 totals 差值；前台结果中的共享 job
+metrics 与服务 totals 不能相加重复计费。包含后台观察、准备、重试、Source acquisition、
+未知 HTTP 字节与未知 Source wire bytes，分别记录冷安装、未变化观察、新 Pi 纯本地接纳
+和目标变化后的安装。Pi 本地 0 HTTP 不是整体 0 成本，也不要求等待完整 Benchmark 矩阵。
 
 ## Evidence
 
