@@ -195,6 +195,18 @@ describe("Promise SDK boundary", () => {
     })
   })
 
+  test("scalar traversal targets fail locally before a service connection", async () => {
+    const reports: unknown[] = []
+    for (const operation of [readSkill, listSkill])
+      await expect(
+        operation("skill://sample/%2e%2e/secret", {
+          env: {},
+          onRequestMetrics: (snapshot) => reports.push(snapshot),
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_PATH" })
+    expectUnstartedMetrics(reports, 2)
+  })
+
   test("unstarted metrics preserve explicit trace selection without acquiring a runtime", async () => {
     const signal = AbortSignal.abort()
     for (const [options, enabled] of [

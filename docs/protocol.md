@@ -262,14 +262,20 @@ There is one accepted version of each contract and one real-file content Store.
 | `serviceStatus`, `serviceSync` | Inspect the independent service or explicitly request observation and complete Default installation |
 | `resolveLibrary` | Request actual root/table verification through the service |
 | `listCatalog`, `listSkills` | Explicit remote discovery, with existing coverage and bounded pagination; an explicit offline option reads only existing facts |
-| `readSkill`, `listSkill` | Exact selected file read or complete file directory; local reads expose the Store's actual path |
+| `readSkill`, `listSkill` | Fixed installed selections read locally without RPC; current selections and declared missing-byte acquisition use the service |
 | `resolveReference` | Resolve a relative reference using its exact fixed containing File ref |
 | `consume` | Contract 2 complete instruction graph, real local root paths and immutable Requires bindings |
-| `readResources` | Contract 2 bounded acquisition of exact selected resources, including their real local paths |
+| `readResources` | Contract 2 bounded read of exact selected resources; installed bytes stay local, declared missing bytes use the service |
 | `decodeConsumeResult`, `decodeResourceReadResult` | Validate the corresponding proof without network work |
 | `compareNativeMarkdown` | Pure complete Native Markdown comparison used by the existing management writer |
 
-Online operations submit versioned requests to the user service's private local
+Fixed CLI export also reads installed files locally without `--offline`. Relative
+reads retain the containing selection for the same owner. A cross-member Source
+relation may request its current contribution map; this does not turn a denial,
+corrupt artifact or missing manifest into a new selection. Explicit offline mode
+forbids acquisition and current relationship lookup.
+
+Remote operations submit versioned requests to the user service's private local
 socket. Importing the SDK starts no process, timer, observer or HTTP transport.
 The service owns its startup environment, credentials, cwd and remote work.
 `options.env` selects client roots and credential identity; it cannot replace the

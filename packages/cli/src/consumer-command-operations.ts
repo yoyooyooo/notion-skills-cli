@@ -9,7 +9,8 @@ import { resolveSkillRef as coreResolveSkillRef } from "../../core/src/snapshot.
 import { CommandMetrics } from "./command-metrics.ts"
 import { runOfflineRuntimeOperation, type OperationOptions } from "./operation-runtime.ts"
 import * as sdk from "./sdk.ts"
-import { installedOperation } from "./consumer-handoff.ts"
+import { installedOperation, readFixedSelection } from "./consumer-handoff.ts"
+import { parseTarget } from "../../core/src/ref.ts"
 import { consumeTargetEffect } from "./service-operations.ts"
 
 function operation<A>(run: (options: OperationOptions) => Promise<A>) {
@@ -50,16 +51,23 @@ export const listViews = (options: Parameters<typeof coreListViews>[0] = {}) =>
 export const exportSkill = (target: string, options: Parameters<typeof coreExportSkill>[1]) =>
   operation((runtime) => {
     const selected = { ...options, output: resolve(options.output) }
-    return selected.offline
-      ? installedOperation(
-          () => runOfflineRuntimeOperation(() => coreExportSkill(target, selected), runtime),
+    const acquire = () =>
+      sdk.serviceConsumerOperation<Effect.Success<ReturnType<typeof coreExportSkill>>>(
+        "exportSkill",
+        target,
+        { ...selected, ...runtime },
+      )
+    return selected.offline || parseTarget(target).snapshot !== undefined
+      ? readFixedSelection(
+          (local) =>
+            runOfflineRuntimeOperation(
+              () => coreExportSkill(target, { ...selected, offline: true }),
+              local,
+            ),
+          selected.offline ? undefined : acquire,
           runtime,
         )
-      : sdk.serviceConsumerOperation<Effect.Success<ReturnType<typeof coreExportSkill>>>(
-          "exportSkill",
-          target,
-          { ...selected, ...runtime },
-        )
+      : acquire()
   })
 export const resolveSkillRef = (from: string, relative: string) =>
   operation((runtime) =>

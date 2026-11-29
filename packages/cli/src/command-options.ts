@@ -156,7 +156,7 @@ export function readPolicy(config: {
 export function emit(value: object) {
   return Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio
-    const metrics = yield* commandMetrics
+    const metrics = yield* commandMetrics()
     yield* Stream.make(renderCommandOutput(value, metrics)).pipe(Stream.run(stdio.stdout()))
   })
 }

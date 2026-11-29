@@ -452,6 +452,10 @@ contract 2. Each prepared entry names its real CLI-owned artifact directory and
 entry path. Online consumption has one independent user-service owner; SDK import
 starts no daemon, timer or remote observer. Pure installed consumption and local
 reference handoff work without that service. Source management remains separate.
+Ordinary fixed file reads, inventories and complete exports also use the installed
+Store directly, without RPC or an offline flag. Only a declared missing file or
+an explicit current cross-member relationship needs the service; denied, corrupt
+or unknown fixed selections are not repaired by remote reselection.
 See [local distribution](local-distribution.md) and [the SDK contract](protocol.md#sdk-4).
 
 A task selection may retain its exact directory and bytes in local cache for

@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { prepareGraph } from "../../core/src/graph-prepare.ts"
@@ -16,7 +16,11 @@ import { trashPath } from "../../core/src/local-locks.ts"
 const root = new URL("../../../", import.meta.url).pathname
 const main = new URL("../dist/ntn-skills.js", import.meta.url).pathname
 beforeAll(async () => {
-  const build = Bun.spawn(["bun", "run", "build"], { cwd: root, stdout: "pipe", stderr: "pipe" })
+  const build = Bun.spawn(["bun", "run", "build"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
   const [stdout, stderr, exit] = await Promise.all([
     new Response(build.stdout).text(),
     new Response(build.stderr).text(),
@@ -26,7 +30,10 @@ beforeAll(async () => {
 }, 120_000)
 
 test("public Node use batches current HTTPS metadata, persists derived directories, and reports distinct readiness phases", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "ntn-current-use-cli-"))
+  const { startSdkConsumerService } = await import(
+    new URL("../../../scripts/sdk-source-fixture.mjs", import.meta.url).href
+  )
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "ntn-current-use-cli-")))
   const cert = join(directory, "cert.pem"),
     key = join(directory, "key.pem"),
     config = join(directory, "cert.cnf")
@@ -86,7 +93,12 @@ test("public Node use batches current HTTPS metadata, persists derived directori
       try {
         const result =
           path === "v1/users/me"
-            ? { object: "user", id: id(99), type: "bot", bot: { workspace_id: id(100) } }
+            ? {
+                object: "user",
+                id: id(99),
+                type: "bot",
+                bot: { workspace_id: id(100) },
+              }
             : await f.run(Effect.flatMap(Notion, (api) => api.request(path, body, { method })))
         const response = JSON.stringify(result)
         calls.push({
@@ -96,10 +108,17 @@ test("public Node use batches current HTTPS metadata, persists derived directori
           request_bytes: Buffer.byteLength(serialized),
           response_bytes: Buffer.byteLength(response),
         })
-        return new Response(response, { headers: { "Content-Type": "application/json" } })
+        return new Response(response, {
+          headers: { "Content-Type": "application/json" },
+        })
       } catch (error) {
         return Response.json(
-          { object: "error", status: 400, code: "validation_error", message: String(error) },
+          {
+            object: "error",
+            status: 400,
+            code: "validation_error",
+            message: String(error),
+          },
           { status: 400 },
         )
       }
@@ -116,93 +135,106 @@ test("public Node use batches current HTTPS metadata, persists derived directori
     )
     const invoke = async (condition: string, extra: readonly string[] = []) => {
       const offset = calls.length
-      const child = Bun.spawn(
-        [
-          Bun.which("node")!,
-          main,
-          "use",
-          f.pageIds[0]!,
-          "--library",
-          library.library_id,
-          "--json",
-          "--metrics",
-          ...extra,
-        ],
-        {
-          cwd: directory,
-          stdin: "ignore",
-          stdout: "pipe",
-          stderr: "pipe",
-          env: {
-            ...process.env,
-            PATH: poisonDir + ":" + process.env.PATH,
-            NODE_EXTRA_CA_CERTS: cert,
-            NOTION_API_TOKEN: "controlled-current-use-token",
-            NOTION_API_BASE_URL: server.url.origin,
-            NOTION_WORKSPACE_ID: "",
-            NTN_SKILLS_REQUEST_TRACE_LIMIT: condition === "cold" ? "0" : "128",
-            NTN_SKILLS_HOME: join(directory, "state"),
-            NTN_SKILLS_CONFIG_HOME: join(directory, "config"),
-            NTN_SKILLS_CACHE_HOME: join(directory, "cache"),
+      const environment = {
+        ...process.env,
+        PATH: poisonDir + ":" + process.env.PATH,
+        NODE_EXTRA_CA_CERTS: cert,
+        NOTION_API_TOKEN: "controlled-current-use-token",
+        NOTION_API_BASE_URL: server.url.origin,
+        NOTION_WORKSPACE_ID: "",
+        NTN_SKILLS_REQUEST_TRACE_LIMIT: condition === "cold" ? "0" : "128",
+        NTN_SKILLS_HOME: join(directory, "state"),
+        NTN_SKILLS_SCHEDULER_ROOT: join(directory, "scheduler"),
+        NTN_SKILLS_CONFIG_HOME: join(directory, "config"),
+        NTN_SKILLS_CACHE_HOME: join(directory, "cache"),
+      }
+      const service = await startSdkConsumerService(environment, {
+        entrypoint: main,
+        node: Bun.which("node")!,
+      })
+      try {
+        const child = Bun.spawn(
+          [
+            Bun.which("node")!,
+            main,
+            "use",
+            f.pageIds[0]!,
+            "--library",
+            library.library_id,
+            "--json",
+            "--metrics",
+            ...extra,
+          ],
+          {
+            cwd: directory,
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+            env: environment,
           },
-        },
-      )
-      const [stdout, stderr, exit] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ])
-      expect(exit, stderr + stdout).toBe(0)
-      const consumed = JSON.parse(stdout)
-      expect(consumed.status).toBe("ready")
-      expect(consumed.effects.remote_writes).toBe("none")
-      const result = { ...consumed.preparation, request_metrics: consumed.request_metrics },
-        actual = calls.slice(offset)
-      expect(result.status).toBe("ready")
-      expect(result.usage.prepared_nodes).toBe(4)
-      expect(result.request_metrics.total_requests).toBe(actual.length)
-      expect(result.request_metrics.request_bytes).toBe(
-        actual.reduce((sum, call) => sum + call.request_bytes, 0),
-      )
-      expect(result.request_metrics.response_bytes).toBe(
-        actual.reduce((sum, call) => sum + call.response_bytes, 0),
-      )
-      expect(result.request_metrics.requests.notion_write).toBe(0)
-      expect(result.request_metrics.requests.provider).toBe(0)
-      expect(result.request_metrics.retry_wait_ms).toBe(0)
-      expect(result.request_metrics.coalesced_requests).toBe(0)
-      expect(result.request_metrics.trace_enabled).toBe(condition !== "cold")
-      expect(result.request_metrics.trace_dropped).toBe(0)
-      expect(result.preparation_metrics.root_ready_ms).toBeLessThanOrEqual(
-        result.preparation_metrics.required_ready_ms,
-      )
-      expect(result.preparation_metrics.required_ready_ms).toBeLessThanOrEqual(
-        result.preparation_metrics.elapsed_ms,
-      )
-      expect(
-        actual.filter(
-          (call) => call.method !== "GET" && !call.path.split("?", 1)[0]!.endsWith("/query"),
-        ),
-      ).toEqual([])
-      expect(actual.some((call) => call.path.startsWith(`v1/pages/${f.pageIds[4]}/markdown`))).toBe(
-        false,
-      )
-      const metadata = actual.filter(
-        (call) =>
-          call.path.split("?", 1)[0] === `v1/data_sources/${library.skills.data_source_id}/query`,
-      )
-      expect(metadata).toHaveLength(condition === "warm" ? 0 : 4)
-      expect(
-        metadata.map((call) => {
-          const filter = property(property(call.body).filter)
-          const parts = Array.isArray(filter.or) ? filter.or : [filter]
-          return parts.map((raw) => {
-            expect(property(raw).property).toBe(library.skills.property_ids["Skill ID"])
-            return property(property(raw).rich_text).equals
-          })
-        }),
-      ).toEqual(condition === "warm" ? [] : [["a"], ["optional"], ["b", "c"], ["d"]])
-      return { result, actual }
+        )
+        const [stdout, stderr, exit] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ])
+        expect(exit, stderr + stdout).toBe(0)
+        const consumed = JSON.parse(stdout)
+        expect(consumed.status).toBe("ready")
+        expect(consumed.effects.remote_writes).toBe("none")
+        const result = {
+            ...consumed.preparation,
+            request_metrics: consumed.request_metrics,
+          },
+          actual = calls.slice(offset)
+        expect(result.status).toBe("ready")
+        expect(result.usage.prepared_nodes).toBe(4)
+        expect(result.request_metrics.total_requests).toBe(actual.length)
+        expect(result.request_metrics.request_bytes).toBe(
+          actual.reduce((sum, call) => sum + call.request_bytes, 0),
+        )
+        expect(result.request_metrics.response_bytes).toBe(
+          actual.reduce((sum, call) => sum + call.response_bytes, 0),
+        )
+        expect(result.request_metrics.requests.notion_write).toBe(0)
+        expect(result.request_metrics.requests.provider).toBe(0)
+        expect(result.request_metrics.retry_wait_ms).toBe(0)
+        expect(result.request_metrics.coalesced_requests).toBe(0)
+        expect(result.request_metrics.trace_enabled).toBe(condition !== "cold")
+        expect(result.request_metrics.trace_dropped).toBe(0)
+        expect(result.preparation_metrics.root_ready_ms).toBeLessThanOrEqual(
+          result.preparation_metrics.required_ready_ms,
+        )
+        expect(result.preparation_metrics.required_ready_ms).toBeLessThanOrEqual(
+          result.preparation_metrics.elapsed_ms,
+        )
+        expect(
+          actual.filter(
+            (call) => call.method !== "GET" && !call.path.split("?", 1)[0]!.endsWith("/query"),
+          ),
+        ).toEqual([])
+        expect(
+          actual.some((call) => call.path.startsWith(`v1/pages/${f.pageIds[4]}/markdown`)),
+        ).toBe(false)
+        const metadata = actual.filter(
+          (call) =>
+            call.path.split("?", 1)[0] === `v1/data_sources/${library.skills.data_source_id}/query`,
+        )
+        expect(metadata).toHaveLength(condition === "warm" ? 0 : 4)
+        expect(
+          metadata.map((call) => {
+            const filter = property(property(call.body).filter)
+            const parts = Array.isArray(filter.or) ? filter.or : [filter]
+            return parts.map((raw) => {
+              expect(property(raw).property).toBe(library.skills.property_ids["Skill ID"])
+              return property(property(raw).rich_text).equals
+            })
+          }),
+        ).toEqual(condition === "warm" ? [] : [["a"], ["optional"], ["b", "c"], ["d"]])
+        return { result, actual }
+      } finally {
+        await service.close()
+      }
     }
     const cold = await invoke("cold")
     expect(cold.result.preparation_metrics.derived_cache_misses).toBe(4)

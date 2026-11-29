@@ -2,6 +2,7 @@ import {
   cancellation,
   distribution,
   installedOperation,
+  readFixedSelection,
   processConsumer,
   zero,
 } from "./consumer-handoff.ts"
@@ -10,7 +11,7 @@ import { Effect } from "effect"
 import { fail, property, SkillsError } from "../../core/src/model.ts"
 import { consume as coreConsume, decodeConsumeInput } from "../../core/src/consumer.ts"
 import { CONSUMER_CONTRACT_VERSION } from "../../core/src/consumer-model.ts"
-import { fileRef } from "../../core/src/ref.ts"
+import { bindTarget, fileRef, parseTarget } from "../../core/src/ref.ts"
 import type { PrepareBinding } from "../../core/src/graph-prepare-model.ts"
 import { readSkill as coreReadSkill, listSkill as coreListSkill } from "../../core/src/snapshot.ts"
 import {
@@ -229,28 +230,34 @@ export async function readResources(
   try {
     const decoded = decodeResourceReadInput(input)
     started = true
-    if (options.offline)
-      return await installedOperation(
-        () => runOfflineRuntimeOperation(() => coreReadResources(decoded, options), options),
-        options,
-      )
     const timeBudgetMs = decoded.budget?.timeBudgetMs ?? RESOURCE_READ_DEFAULT_BUDGET.timeBudgetMs
-    try {
-      return await remote(
-        "readResources",
-        decoded,
-        { ...options, deadline: startedAt + timeBudgetMs },
-        decodeResourceReadResult,
-      )
-    } catch (error) {
-      if (error instanceof SkillsError && error.code === "SERVICE_WAIT_TIMEOUT")
-        throw fail(
-          "RESOURCE_TIME_BUDGET",
-          "Resource reading exceeded its complete-operation time budget.",
-          { time_budget_ms: timeBudgetMs },
+    const acquire = async () => {
+      try {
+        return await remote<ResourceReadResult>(
+          "readResources",
+          decoded,
+          { ...options, deadline: startedAt + timeBudgetMs },
+          decodeResourceReadResult,
         )
-      throw error
+      } catch (error) {
+        if (error instanceof SkillsError && error.code === "SERVICE_WAIT_TIMEOUT")
+          throw fail(
+            "RESOURCE_TIME_BUDGET",
+            "Resource reading exceeded its complete-operation time budget.",
+            { time_budget_ms: timeBudgetMs },
+          )
+        throw error
+      }
     }
+    return await readFixedSelection(
+      (local) =>
+        runOfflineRuntimeOperation(
+          () => coreReadResources(decoded, { ...options, offline: true }),
+          local,
+        ),
+      options.offline ? undefined : acquire,
+      options,
+    )
   } catch (error) {
     if (!started) options.onRequestMetrics?.(zero(options))
     if (!(error instanceof SkillsError)) throw error
@@ -270,27 +277,60 @@ export async function readResources(
         }
   }
 }
-export function readSkill(
+function validateScalarTarget(target: string, options: Operations.ReadSkillOptions) {
+  try {
+    if (options.signal?.aborted) throw cancellation()
+    if (options.from && options.path !== undefined)
+      throw fail("INVALID_ARGUMENT", "--from and --path cannot be combined.")
+    const containing = parseTarget(options.from ?? target, options.from ? undefined : options.path)
+    if (!options.from || !target.startsWith("skill://") || containing.snapshot === undefined)
+      return containing
+    const explicit = parseTarget(target)
+    if (explicit.snapshot !== undefined) return explicit
+    if (containing.kind === "skill" && containing.reference.scope.kind === "library") {
+      const bound = bindTarget(explicit, containing.reference.scope.libraryId)
+      if (bound.selector === containing.selector) return containing
+    }
+    return explicit
+  } catch (error) {
+    options.onRequestMetrics?.(zero(options))
+    throw error
+  }
+}
+
+export async function readSkill(
   target: string,
   options: Operations.ReadSkillOptions = {},
 ): Promise<Operations.ReadSkillResult> {
+  const route = validateScalarTarget(target, options)
   const selected = options.output
     ? { ...options, output: resolve(options.cwd ?? ".", options.output) }
     : options
-  if (selected.offline)
-    return installedOperation(
-      () => runOfflineRuntimeOperation(() => coreReadSkill(target, selected), selected),
+  if (selected.offline || route.snapshot !== undefined)
+    return readFixedSelection(
+      (local) =>
+        runOfflineRuntimeOperation(
+          () => coreReadSkill(target, { ...selected, offline: true }),
+          local,
+        ),
+      selected.offline ? undefined : () => remote("readSkill", target, selected),
       selected,
     )
   return remote("readSkill", target, selected)
 }
-export function listSkill(
+export async function listSkill(
   target: string,
   options: Operations.ListSkillOptions = {},
 ): Promise<Operations.ListSkillResult> {
-  if (options.offline)
-    return installedOperation(
-      () => runOfflineRuntimeOperation(() => coreListSkill(target, options), options),
+  const route = validateScalarTarget(target, options)
+  if (options.offline || route.snapshot !== undefined)
+    return readFixedSelection(
+      (local) =>
+        runOfflineRuntimeOperation(
+          () => coreListSkill(target, { ...options, offline: true }),
+          local,
+        ),
+      options.offline ? undefined : () => remote("listSkill", target, options),
       options,
     )
   return remote("listSkill", target, options)

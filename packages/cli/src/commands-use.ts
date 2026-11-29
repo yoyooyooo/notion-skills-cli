@@ -58,7 +58,7 @@ export const useCommand = defineCommand(
             ? {
                 ...result,
                 elapsed_ms: (yield* Clock.currentTimeMillis) - startedAt,
-                request_metrics: yield* commandMetrics,
+                request_metrics: yield* commandMetrics(true),
               }
             : result,
         )

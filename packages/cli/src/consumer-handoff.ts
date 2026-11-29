@@ -63,9 +63,25 @@ export const zero = (options: OperationOptions) =>
 export const cancellation = () =>
   fail("CANCELLED", "The consumption wait was cancelled.", { effects: noConsumptionWrites() })
 
+const requiresService = (error: unknown) => {
+  const selected = property(error)
+  const details = property(selected.details)
+  return (
+    (selected.code === "SNAPSHOT_MISSING" &&
+      details.reason === "offline" &&
+      details.next === "retry_online" &&
+      Array.isArray(details.paths) &&
+      details.paths.length > 0) ||
+    (selected.code === "CURRENT_SOURCE_REFERENCE_UNAVAILABLE" &&
+      typeof details.source_id === "string" &&
+      typeof details.source_path === "string")
+  )
+}
+
 export async function installedOperation<A>(
   run: () => Promise<A>,
   options: OperationOptions,
+  acquireMissing?: () => Promise<A>,
 ): Promise<A> {
   if (options.signal?.aborted) {
     options.onRequestMetrics?.(zero(options))
@@ -79,7 +95,19 @@ export async function installedOperation<A>(
   }
   const local = distribution(options)
   return local.withProduction({ instance_id: producerId, pid: process.pid }, async () => {
-    const value = await run()
+    let value: A
+    try {
+      value = await run()
+    } catch (error) {
+      if (acquireMissing && requiresService(error)) return acquireMissing()
+      throw error
+    }
+    if (
+      acquireMissing &&
+      property(value).status === "failed" &&
+      requiresService(property(value).error)
+    )
+      return acquireMissing()
     const selected = selectedArtifactReferences(value)
     if (!selected || value === null || typeof value !== "object") return value
     const consumer = options.consumer ?? processConsumer
@@ -107,4 +135,36 @@ export async function installedOperation<A>(
       },
     })
   })
+}
+
+/** A fixed selection uses the ordinary local reader. Declared missing bytes or
+ * an explicit cross-member Source relation can request the service; denied,
+ * corrupt or unknown selections retain their original failure. */
+export async function readFixedSelection<A>(
+  read: (options: OperationOptions) => Promise<A>,
+  acquire: (() => Promise<A>) | undefined,
+  options: OperationOptions,
+): Promise<A> {
+  let metrics = zero(options)
+  const localOptions = {
+    ...options,
+    onRequestMetrics: (snapshot: ReturnType<typeof zero> | null) => {
+      if (snapshot !== null) metrics = snapshot
+    },
+  }
+  let acquiring = false
+  try {
+    return await installedOperation(
+      () => read(localOptions),
+      localOptions,
+      acquire
+        ? () => {
+            acquiring = true
+            return acquire()
+          }
+        : undefined,
+    )
+  } finally {
+    if (!acquiring) options.onRequestMetrics?.(metrics)
+  }
 }

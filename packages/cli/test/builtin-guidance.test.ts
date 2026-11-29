@@ -262,7 +262,9 @@ test("product guidance defaults to the execution package and preserves explicit 
   expect(integration).toContain("Without an enabled source, it does not inject")
   expect(integration).toContain("startup directory")
   expect(integration).toContain("query the connected library explicitly")
-  expect(integration).toContain("An independent CLI `list --refresh` does not refresh")
+  expect(integration).toContain(
+    "An explicit remote list refresh does not directly replace the managed Default registry",
+  )
   expect(integration).toContain("Do not combine refresh with an old pagination cursor")
 })
 
@@ -273,6 +275,7 @@ test("the published documentation allowlist contains only current guides", () =>
   expect(manifest.files.filter((path) => path.startsWith("docs/"))).toEqual([
     "docs/README.md",
     "docs/current-contract.md",
+    "docs/local-distribution.md",
     "docs/library-roots.md",
     "docs/library-root-migration.md",
     "docs/usage.md",

@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option } from "effect"
+import { Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { decode, fail, SkillsError } from "../../core/src/model.ts"
 import { defineCommand, withConstraints } from "../../core/src/command-schema.ts"
@@ -7,6 +7,7 @@ import { commandMetrics } from "./command-metrics.ts"
 import { normalizePrepareExecution } from "../../core/src/preparation-execution.ts"
 import {
   PrepareSessionBindingsSchema,
+  PrepareBudgetSchema,
   type PrepareInput,
 } from "../../core/src/graph-prepare-model.ts"
 import {
@@ -104,7 +105,9 @@ export const prepareCommand = defineCommand(
             ["maxInstructionBytes", integer(config.maxInstructionBytes, "--max-instruction-bytes")],
             ["maxContextBytes", integer(config.maxContextBytes, "--max-context-bytes")],
           ] as const
-          return Object.fromEntries(entries.filter(([, value]) => value !== undefined))
+          return Schema.decodeUnknownSync(PrepareBudgetSchema)(
+            Object.fromEntries(entries.filter(([, value]) => value !== undefined)),
+          )
         },
         catch: (error) =>
           error instanceof SkillsError
@@ -149,7 +152,7 @@ export const prepareCommand = defineCommand(
       )
       yield* emit({
         ...prepared,
-        ...(config.metrics ? { request_metrics: yield* commandMetrics } : {}),
+        ...(config.metrics ? { request_metrics: yield* commandMetrics(true) } : {}),
       })
     }),
 ).pipe(

@@ -1,7 +1,7 @@
 import { currentLibrary } from "../../core/test/shared-current-fixture.ts"
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { createHttpProbe } from "./http-probe.ts"
-import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -71,6 +71,10 @@ async function invoke(
       NTN_SKILLS_HOME: join(selectedRoot, "state"),
       NTN_SKILLS_CONFIG_HOME: join(selectedRoot, "config"),
       NTN_SKILLS_CACHE_HOME: join(selectedRoot, "cache"),
+      NTN_SKILLS_SCHEDULER_ROOT: join(
+        options.inaccessible ? selectedRoot : await realpath(root),
+        "scheduler",
+      ),
       XDG_STATE_HOME: join(root, "xdg-state"),
       XDG_CONFIG_HOME: join(root, "xdg-config"),
       XDG_CACHE_HOME: join(root, "xdg-cache"),
@@ -85,7 +89,7 @@ async function invoke(
   return { stdout, stderr, exit, onlineCalled }
 }
 function jsonFailure(result: InvocationResult, code: string, exit = 2) {
-  expect(result.exit).toBe(exit)
+  expect(result.exit, JSON.stringify(result)).toBe(exit)
   // Runtime diagnostics may use stderr; command errors remain one JSON value on stdout.
   expect(result.stdout.trim().split("\n")).toHaveLength(1)
   const output = JSON.parse(result.stdout)
@@ -391,7 +395,7 @@ test("unknown flags, obsolete selectors and conflicting paths fail before online
     await invalid(args)
 }, 60000)
 
-test("explicit identity reads and valid freshness policies reach online validation", async () => {
+test("explicit identity reads and valid freshness policies require the independent service", async () => {
   for (const command of [
     ["list", "--library", "cc029b5c-680e-576d-a381-a069d3f9f26e"],
     ["read", "skill://sample?library=cc029b5c-680e-576d-a381-a069d3f9f26e"],
@@ -408,7 +412,7 @@ test("explicit identity reads and valid freshness policies reach online validati
       ["--refresh"],
       ...["0", "0s", "1s", "2m", "3h", "4d"].map((duration) => ["--max-age", duration]),
     ]) {
-      jsonFailure(await invoke([...command, ...flags]), "AUTH_REQUIRED", 1)
+      jsonFailure(await invoke([...command, ...flags]), "SERVICE_UNAVAILABLE", 1)
     }
   }
   jsonFailure(await invoke(["read", "skill://sample/%2e%2e/secret"]), "INVALID_PATH", 1)
@@ -521,6 +525,7 @@ test("current help and schema expose the same small command tree", async () => {
     "list",
     "read",
     "schema",
+    "service",
     "skills",
     "use",
   ])
@@ -851,7 +856,7 @@ test("bundled selection rejects invalid requests before output and keeps Notion 
     "FILE_NOT_FOUND",
     1,
   )
-  jsonFailure(await invoke(["read", "ntn-skills"]), "LIBRARY_CONTEXT_REQUIRED", 1)
+  jsonFailure(await invoke(["read", "ntn-skills"]), "SERVICE_UNAVAILABLE", 1)
   for (const command of ["list", "read", "status", "install", "update", "export"]) {
     await invalid(["ctl", "builtin", command])
   }

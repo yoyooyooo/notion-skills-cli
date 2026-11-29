@@ -423,7 +423,10 @@ test("public SDK rebuilt selections give scalar and batch lazy resources new fix
     ready(await readResources(batchStore.input, batchStore.options))
     await idle(source)
     const rebuilt = currentId(900)
-    source.notion.main = { ...structuredClone(source.notion.main), id: rebuilt }
+    source.notion.main = {
+      ...structuredClone(source.notion.main),
+      id: rebuilt,
+    }
     source.notion.skills = [structuredClone(source.notion.main)]
     source.notion.bodies[rebuilt] = source.notion.bodies[skillPage]
     for (const file of source.notion.files) file.properties.Skill.relation = [{ id: rebuilt }]
@@ -435,7 +438,10 @@ test("public SDK rebuilt selections give scalar and batch lazy resources new fix
       ["batch", batchStore],
     ] as const) {
       const previous = await listSkill(context.input.refs[0]!, context.options)
-      const current = await readSkill(rebuilt, { ...context.options, refresh: true })
+      const current = await readSkill(rebuilt, {
+        ...context.options,
+        refresh: true,
+      })
       expect(current.record.id).toBe(previous.record.id)
       expect(current.version_id).not.toBe(previous.version_id)
       expect(current.snapshot_id).not.toBe(previous.snapshot_id)
@@ -469,7 +475,10 @@ test("public SDK rebuilt selections give scalar and batch lazy resources new fix
       }
       await idle(source)
       const calls = source.requests.length
-      const old = await readSkill(context.input.refs[0]!, { ...context.options, offline: true })
+      const old = await readSkill(context.input.refs[0]!, {
+        ...context.options,
+        offline: true,
+      })
       expect(old.record.locator).toEqual(previous.record.locator)
       expect(old.record.locator).not.toEqual(current.record.locator)
       expect(source.requests).toHaveLength(calls)
@@ -528,7 +537,11 @@ test("public SDK retains fixed failure details and rejects handoff until the exa
       target: selected.record.id,
       paths: [listing.entrypoint],
       next: "reselect_current",
-      effects: { version: 1, remote_writes: "none", author_content: "unchanged" },
+      effects: {
+        version: 1,
+        remote_writes: "none",
+        author_content: "unchanged",
+      },
     }
     await expect(readSkill(main.ref, options)).rejects.toBeInstanceOf(SkillsError)
     await expect(readSkill(main.ref, options)).rejects.toMatchObject({
@@ -577,11 +590,11 @@ test("public SDK binds complete pins to the selected credential across rejection
       ...options,
       env: { ...options.env, NOTION_API_TOKEN: "other-controlled-credential" },
     }
-    const fixedRefused = async (selected: typeof options, code: string, onlineCode = code) => {
+    const fixedRefused = async (selected: typeof options, code: string) => {
       const before = source.requests.length
       for (const offline of [false, true]) {
         const selectedOptions = { ...selected, offline }
-        const expectedCode = offline ? code : onlineCode
+        const expectedCode = code
         for (const ref of [main.ref, input.refs[0]!])
           await expect(readSkill(ref, selectedOptions)).rejects.toMatchObject({
             code: expectedCode,
@@ -590,7 +603,10 @@ test("public SDK binds complete pins to the selected credential across rejection
           code: expectedCode,
         })
         const batch = await readResources(input, selectedOptions)
-        expect(batch).toMatchObject({ status: "failed", error: { code: expectedCode } })
+        expect(batch).toMatchObject({
+          status: "failed",
+          error: { code: expectedCode },
+        })
         expect("files" in batch).toBe(false)
         expect(await decodeResourceReadResult(batch, input)).toEqual(batch)
       }
@@ -608,13 +624,18 @@ test("public SDK binds complete pins to the selected credential across rejection
       )
 
     // The complete native body and resource already exist in this real Store.
-    // Online calls are bound to the independent service credential; offline reads use the selected local scope.
-    await fixedRefused(other, "CACHE_SCOPE_UNAVAILABLE", "SERVICE_SCOPE_MISMATCH")
+    // Fixed reads select their exact local credential scope before considering missing-byte work.
+    await fixedRefused(other, "CACHE_SCOPE_UNAVAILABLE")
     await fixedRefused(
-      { ...options, env: { ...options.env, NOTION_API_BASE_URL: "http://127.0.0.1:1" } },
+      {
+        ...options,
+        env: { ...options.env, NOTION_API_BASE_URL: "http://127.0.0.1:1" },
+      },
       "CACHE_SCOPE_UNAVAILABLE",
-      "SERVICE_SCOPE_MISMATCH",
     )
+    await expect(readSkill(skillPage, { ...other, refresh: true })).rejects.toMatchObject({
+      code: "SERVICE_SCOPE_MISMATCH",
+    })
     await restartConsumer(source, other.env)
     source.setPhase("credential-b-denied", { denyAuthentication: true })
     await expect(readSkill(skillPage, { ...other, refresh: true })).rejects.toMatchObject({
@@ -661,7 +682,9 @@ test("public SDK binds complete pins to the selected credential across rejection
       })
       ready(await readResources(input, { ...options, offline: true }))
       for (const purpose of ["inspect", "use"] as const)
-        expect(await prepare(options, purpose)).toMatchObject({ status: "ready" })
+        expect(await prepare(options, purpose)).toMatchObject({
+          status: "ready",
+        })
       expect(source.requests).toHaveLength(before)
     }
 
@@ -789,7 +812,9 @@ for (const code of ["ACCESS_DENIED", "AUTH_REQUIRED"] as const)
           const before = source.requests.length
           const deniedOptions = { ...options, offline }
           for (const ref of [main.ref, input.refs[0]!])
-            await expect(readSkill(ref, deniedOptions)).rejects.toMatchObject({ code })
+            await expect(readSkill(ref, deniedOptions)).rejects.toMatchObject({
+              code,
+            })
           const batch = await readResources(input, deniedOptions)
           expect(batch).toMatchObject({ status: "failed", error: { code } })
           expect("files" in batch).toBe(false)
@@ -806,7 +831,10 @@ for (const code of ["ACCESS_DENIED", "AUTH_REQUIRED"] as const)
             )
             // All-clear retains the credential binding and the exact denial;
             // offline preparation cannot hide it behind a missing scope.
-            expect(prepared).toMatchObject({ status: "failed", error: { code } })
+            expect(prepared).toMatchObject({
+              status: "failed",
+              error: { code },
+            })
             expect("preparation" in prepared).toBe(false)
             expect(await decodeConsumeResult(prepared)).toEqual(prepared)
           }
@@ -825,7 +853,10 @@ for (const code of ["ACCESS_DENIED", "AUTH_REQUIRED"] as const)
 test("public SDK reports the retired cache generation when clear races a current body read", async () => {
   await setup(async ({ source, input, options }) => {
     const listing = await listSkill(input.refs[0]!, options)
-    const hold = source.holdNext({ method: "GET", path: `/v1/pages/${skillPage}/markdown` })
+    const hold = source.holdNext({
+      method: "GET",
+      path: `/v1/pages/${skillPage}/markdown`,
+    })
     const pending = consume(
       {
         version: 2,
@@ -869,7 +900,11 @@ test("public SDK reports the retired cache generation when clear races a current
           record_identity: listing.record.id,
           scope: expect.stringMatching(/^[a-f0-9]{64}$/u),
           cache_key: expect.stringContaining("cache/current-native-bodies/"),
-          effects: { version: 1, remote_writes: "none", author_content: "unchanged" },
+          effects: {
+            version: 1,
+            remote_writes: "none",
+            author_content: "unchanged",
+          },
         },
       },
     })
@@ -937,7 +972,12 @@ async function processConsumer(root: string, options: ReturnType<typeof sdkOptio
     await writeFile(requestFile + ".stderr", stderr)
     await writeFile(
       requestFile + ".process.json",
-      JSON.stringify({ pid: child.pid, exit_code: exit, entry: worker, request: requestFile }),
+      JSON.stringify({
+        pid: child.pid,
+        exit_code: exit,
+        entry: worker,
+        request: requestFile,
+      }),
     )
     expect(exit, stderr).toBe(0)
     return JSON.parse(stdout) as Awaited<ReturnType<typeof consume>>
@@ -1334,7 +1374,10 @@ test("public SDK online graph cache still authenticates expired, forced, missing
     expect(await readFile(object, "utf8")).toBe(expectedContent[0])
     const otherOptions = {
       ...options,
-      env: { ...options.env, NOTION_API_TOKEN: "independent-controlled-credential" },
+      env: {
+        ...options.env,
+        NOTION_API_TOKEN: "independent-controlled-credential",
+      },
     }
     expect(await invoke(fiveMinuteUse, false, otherOptions)).toMatchObject({
       status: "failed",
@@ -1345,7 +1388,10 @@ test("public SDK online graph cache still authenticates expired, forced, missing
     const other = readyConsumption(
       await invoke(fiveMinuteUse, false, {
         ...options,
-        env: { ...options.env, NOTION_API_TOKEN: "independent-controlled-credential" },
+        env: {
+          ...options.env,
+          NOTION_API_TOKEN: "independent-controlled-credential",
+        },
       }),
     )
     expect(other.preparation.scope).not.toBe(cold.preparation.scope)
@@ -1426,10 +1472,16 @@ test("public SDK metadata selections survive independent processes and cache cle
       purpose: "use",
       freshness: { policy: "offline" },
       sessionBindings: [
-        { ...binding, record: { ...binding.record, description: "Not the observed record" } },
+        {
+          ...binding,
+          record: { ...binding.record, description: "Not the observed record" },
+        },
       ],
     })
-    expect(forged).toMatchObject({ status: "failed", error: { code: "PREPARE_BINDING_CONFLICT" } })
+    expect(forged).toMatchObject({
+      status: "failed",
+      error: { code: "PREPARE_BINDING_CONFLICT" },
+    })
     source.notion.bodies[skillPage] += "\nAn actual author edit changes the content version.\n"
     source.notion.main.last_edited_time = "2026-11-18T00:05:00.000Z"
     source.notion.skills = [structuredClone(source.notion.main)]
@@ -1460,7 +1512,10 @@ test.each([0, 1200])(
       async ({ source, input, options }) => {
         const hold = source.holdNext({ method: "POST", path: recordsPath })
         const creator = new AbortController()
-        const first = readResources(input, { ...options, signal: creator.signal })
+        const first = readResources(input, {
+          ...options,
+          signal: creator.signal,
+        })
         await hold.reached
         const eligibility =
           eligibilityDelayMs === 0
@@ -1516,11 +1571,21 @@ test.each([0, 1200])(
 
 test("last public waiter cancellation leaves the service-owned acquisition finite and reusable", async () => {
   await setup(async ({ source, input, options, snapshotId }) => {
-    const hold = source.holdNext({ method: "POST", path: recordsPath, afterHeaders: true })
+    const hold = source.holdNext({
+      method: "POST",
+      path: recordsPath,
+      afterHeaders: true,
+    })
     const controllers = [new AbortController(), new AbortController()]
-    const first = readResources(input, { ...options, signal: controllers[0]!.signal })
+    const first = readResources(input, {
+      ...options,
+      signal: controllers[0]!.signal,
+    })
     await hold.reached
-    const second = readResources(input, { ...options, signal: controllers[1]!.signal })
+    const second = readResources(input, {
+      ...options,
+      signal: controllers[1]!.signal,
+    })
     await joinedEligibility(source, input.budget.timeBudgetMs)
     controllers.forEach((controller) => controller.abort())
     expect((await Promise.all([first, second])).map((result) => result.status)).toEqual([
@@ -1553,7 +1618,10 @@ test.each(["budget", "store"] as const)(
       const separate =
         kind === "store"
           ? await other("second")
-          : { input: { ...input, budget: { ...input.budget, maxBytes: 1025 } }, options }
+          : {
+              input: { ...input, budget: { ...input.budget, maxBytes: 1025 } },
+              options,
+            }
       await idle(source)
       source.setPhase("read")
       const hold = source.holdNext({ method: "POST", path: recordsPath })
@@ -1715,7 +1783,10 @@ test("T14 shared admitted bytes survive creator cancellation and 429 while a new
     async ({ source, root, input, options, snapshotId }) => {
       const hold = source.holdNext({ method: "POST", path: recordsPath })
       const creator = new AbortController()
-      const first = readResources(input, { ...options, signal: creator.signal })
+      const first = readResources(input, {
+        ...options,
+        signal: creator.signal,
+      })
       await hold.reached
       const second = readResources(input, options)
       await joinedEligibility(source, input.budget.timeBudgetMs, 4)
@@ -1731,7 +1802,11 @@ test("T14 shared admitted bytes survive creator cancellation and 429 while a new
       })
       expect("files" in denied).toBe(false)
       expect(bodyCalls(source)).toHaveLength(1)
-      source.rejectNext({ method: "POST", path: recordsPath, retryAfterSeconds: 0.1 })
+      source.rejectNext({
+        method: "POST",
+        path: recordsPath,
+        retryAfterSeconds: 0.1,
+      })
       hold.release()
       const survived = await second
       ready(survived)
@@ -1763,7 +1838,11 @@ test("T14 shared admitted bytes survive creator cancellation and 429 while a new
     },
     // This replay needs two admitted byte waiters and one new current
     // admission concurrently. The ordinary service queue/budget test keeps 2.
-    { currentSource: revisions.first, emptyFirstRecordsPage: true, preparationConcurrency: 3 },
+    {
+      currentSource: revisions.first,
+      emptyFirstRecordsPage: true,
+      preparationConcurrency: 3,
+    },
   )
 })
 
@@ -1771,11 +1850,21 @@ test("T14 cancelled waiters receive no partial files while admitted service work
   const revisions = await sourceRevisions()
   await setup(
     async ({ source, root, input, options, snapshotId }) => {
-      const hold = source.holdNext({ method: "POST", path: recordsPath, afterHeaders: true })
+      const hold = source.holdNext({
+        method: "POST",
+        path: recordsPath,
+        afterHeaders: true,
+      })
       const controllers = [new AbortController(), new AbortController()]
-      const first = readResources(input, { ...options, signal: controllers[0]!.signal })
+      const first = readResources(input, {
+        ...options,
+        signal: controllers[0]!.signal,
+      })
       await hold.reached
-      const second = readResources(input, { ...options, signal: controllers[1]!.signal })
+      const second = readResources(input, {
+        ...options,
+        signal: controllers[1]!.signal,
+      })
       await joinedEligibility(source, input.budget.timeBudgetMs, 4)
       await sourceFact(source, root, "applying", revisions.applying)
       controllers.forEach((controller) => controller.abort())
@@ -1834,7 +1923,10 @@ test("T14 shared 429 retry spends each caller's original budget and publishes no
       // room for both to join before testing the deliberately longer 429 wait.
       // Each caller still has one deadline measured from its own public call.
       // The outer test also waits out the shared Retry-After before fresh reads.
-      const bounded = { ...input, budget: { ...input.budget, timeBudgetMs: 10000 } }
+      const bounded = {
+        ...input,
+        budget: { ...input.budget, timeBudgetMs: 10000 },
+      }
       const elapsed: number[] = []
       const read = async (index: number) => {
         const started = process.hrtime.bigint()
@@ -1850,9 +1942,16 @@ test("T14 shared 429 retry spends each caller's original budget and publishes no
       expect(bodyCalls(source)).toHaveLength(1)
       expect(bodyCalls(source)[0].closed_monotonic_ns).toBeNull()
       await sourceFact(source, root, "applying", revisions.applying)
-      source.rejectNext({ method: "POST", path: recordsPath, retryAfterSeconds: 20 })
+      source.rejectNext({
+        method: "POST",
+        path: recordsPath,
+        retryAfterSeconds: 20,
+      })
       hold.release()
-      expect(await hold.closed).toMatchObject({ status: 200, terminal: "finished" })
+      expect(await hold.closed).toMatchObject({
+        status: 200,
+        terminal: "finished",
+      })
       const failed = await Promise.all([first, second])
       expect(failed).toEqual(
         failed.map(() =>
