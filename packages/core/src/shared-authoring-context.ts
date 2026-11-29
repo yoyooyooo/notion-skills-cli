@@ -1,3 +1,4 @@
+import { artifactManifestKey } from "./artifact-files.ts"
 import { Context, Effect, Option } from "effect"
 import { fail, SkillsError, SnapshotSchema, type Snapshot } from "./model.ts"
 import { pageId, parseTarget } from "./ref.ts"
@@ -47,7 +48,7 @@ export function withSharedAuthoringRequest<A, E, R>(
       selected = pageId(target.selector)
       if (target.snapshot) {
         const snapshot = yield* (yield* Store).readJson(
-          `snapshots/${target.snapshot}.json`,
+          artifactManifestKey(target.snapshot),
           SnapshotSchema,
         )
         if (snapshot?.record.locator.type === "shared_skill")

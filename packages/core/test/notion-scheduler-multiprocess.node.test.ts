@@ -22,7 +22,7 @@ const input = JSON.parse(process.env.SCHEDULER_INPUT);
 const program = Effect.gen(function* () {
   const scheduler = yield* NotionRequestScheduler;
   const permits = yield* Semaphore.make(input.mode === "hold" ? 0 : 1);
-  const options = { apiOrigin: input.origin, connection: input.connection, workspace: input.workspace, priority: input.priority, endpoint: "GET test" };
+  const options = { apiOrigin: input.origin, connection: input.connection, workspace: input.workspace, endpoint: "GET test" };
   let cooldown = null;
   if (input.cooldown) {
     const started = Date.now();
@@ -68,7 +68,6 @@ type Input = {
   readonly workspace: string
   readonly origin: string
   readonly count?: number
-  readonly priority?: "foreground" | "prefetch"
   readonly cooldown?: number
   readonly reason?: string
   readonly waitForRelease?: boolean
@@ -529,34 +528,32 @@ test("network-blocked waiters keep their leases, bound another process, and expi
   }
 }, 20_000)
 
-test("foreground requests overtake recent prefetch waiters in another process", async () => {
+test("a request without network capacity cannot block another process from sending", async () => {
   const run = await fixture()
   try {
-    const prefetch = run.child({
+    const blocked = run.child({
       mode: "hold",
-      label: "prefetch",
+      label: "blocked",
       credential: "a",
       connection: "same",
       workspace: "same",
-      priority: "prefetch",
     })
     await until(() => run.waiters().length === 1)
     const started = Date.now()
-    const foreground = await run
+    const sending = await run
       .child({
-        label: "foreground",
+        label: "sending",
         credential: "b",
         connection: "same",
         workspace: "same",
-        priority: "foreground",
       })
       .receipt()
-    expect(foreground.result.ok).toBe(true)
+    expect(sending.result.ok).toBe(true)
     expect(Date.now() - started).toBeLessThan(1_500)
     expect(run.arrivals.length).toBe(1)
     expect(run.waiters().length).toBe(1)
-    prefetch.process.kill("SIGKILL")
-    await prefetch.closed
+    blocked.process.kill("SIGKILL")
+    await blocked.closed
   } finally {
     await run.close()
   }

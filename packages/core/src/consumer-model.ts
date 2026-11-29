@@ -9,7 +9,7 @@ import {
 } from "./graph-prepare-model.ts"
 import { SnapshotSchema } from "./model.ts"
 
-export const CONSUMER_CONTRACT_VERSION = 1
+export const CONSUMER_CONTRACT_VERSION = 2
 export const SOURCE_IDENTITY_COMPILER = "source-identity/v1"
 
 /** Versioned boundary input. Nonempty requestedFiles is reserved, not silently ignored. */
@@ -42,6 +42,11 @@ const Positive = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))
 const Sha = PrepareBindingSchema.fields.body_sha256
 export const ConsumeEntrySchema = Schema.Struct({
   id: PreparedNodeSchema.fields.id,
+  local: Schema.Struct({
+    artifact_id: PrepareBindingSchema.fields.snapshot_id,
+    directory: Schema.String,
+    entry_path: Schema.String,
+  }),
   manifest: VerifiedManifestSchema,
   manifest_sha256: Sha,
   source_body: Schema.Struct({

@@ -1,3 +1,8 @@
+import {
+  acquisitionObjectKey,
+  artifactFileKey,
+  artifactManifestKey,
+} from "../src/artifact-files.ts"
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { consume } from "../src/consumer.ts"
@@ -65,7 +70,7 @@ test.each(["read", "export", "use"] as const)(
     await f.select(gitFiles, "git")
     for (const file of gitFiles) f.bind(file.path)
     const first = await f.target()
-    const retained = structuredClone(f.json.get(`snapshots/${first.snapshot_id}.json`))
+    const retained = structuredClone(f.json.get(artifactManifestKey(first.snapshot_id)))
     const nativeKey = [...f.json.keys()].find((key) =>
       key.startsWith("cache/current-native-bodies/"),
     )!
@@ -106,7 +111,7 @@ test.each(["read", "export", "use"] as const)(
     } else {
       const selected = await f.run(
         consume(
-          { version: 1, targets: [rebuilt], purpose: "use", freshness: { policy: "refresh" } },
+          { version: 2, targets: [rebuilt], purpose: "use", freshness: { policy: "refresh" } },
           options,
         ),
       )
@@ -116,7 +121,7 @@ test.each(["read", "export", "use"] as const)(
     }
     expect(currentSnapshotId).not.toBe(first.snapshot_id)
     expect(f.json.get(nativeKey)).toMatchObject({ skill_page_id: rebuilt, files: [] })
-    expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toEqual(retained)
+    expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(retained)
     expect(f.requests).toEqual([])
     expect(f.bodyCalls()).toHaveLength(0)
     expect(f.semanticWrites()).toHaveLength(0)
@@ -138,7 +143,8 @@ test.each(["read", "export", "use"] as const)(
     if (action === "read") {
       const missing = first.files.find((file) => file.path === "scripts/check.sh")!
       expect(first.file_bindings).toEqual([])
-      f.objects.delete(`objects/${missing.sha256}`)
+      f.objects.delete(artifactFileKey(warm.snapshot_id, missing.path))
+      f.objects.delete(acquisitionObjectKey(missing.sha256))
       const acquired = await f.run(
         readSkill(fileRef(warm.record.id, missing.path, warm.snapshot_id), {
           library: options.library,
@@ -152,12 +158,13 @@ test.each(["read", "export", "use"] as const)(
       expect(f.requests).toHaveLength(1)
       expect(f.bodyCalls()).toHaveLength(0)
       expect(f.semanticWrites()).toHaveLength(0)
-      f.objects.delete(`objects/${missing.sha256}`)
+      f.objects.delete(artifactFileKey(warm.snapshot_id, missing.path))
+      f.objects.delete(acquisitionObjectKey(missing.sha256))
       f.clearCalls()
       const batch = await f.run(
         readResources(
           {
-            version: 1,
+            version: 2,
             refs: [fileRef(warm.record.id, missing.path, warm.snapshot_id)],
           },
           { library: options.library },
@@ -173,7 +180,8 @@ test.each(["read", "export", "use"] as const)(
       const old = await f.run(readSkill(oldRef, { offline: true }))
       expect(old.record.locator).toEqual(first.record.locator)
       expect(f.calls).toHaveLength(0)
-      f.objects.delete(`objects/${missing.sha256}`)
+      f.objects.delete(artifactFileKey(first.snapshot_id, missing.path))
+      f.objects.delete(acquisitionObjectKey(missing.sha256))
       f.failRequests((call) =>
         call.path === `v1/pages/${currentSkillPage}`
           ? fail("NOT_FOUND", "The former physical owner is gone.")
@@ -213,7 +221,7 @@ test("missing or unready current Source metadata fails before bodies, providers 
     expect(f.requests).toEqual([])
     expect(f.bodyCalls()).toHaveLength(0)
     expect(f.semanticWrites()).toHaveLength(0)
-    expect([...f.json.keys()].some((key) => key.startsWith("snapshots/"))).toBe(false)
+    expect([...f.json.keys()].some((key) => key.startsWith("packages/"))).toBe(false)
   }
 })
 
@@ -323,7 +331,8 @@ test("main plus one Markdown projection keeps scripts and tests in snapshots, co
   expect(first.files.map((file) => file.path)).toEqual(files.map((file) => file.path).sort())
   expect(first.file_bindings).toEqual([])
   const script = first.files.find((file) => file.path === "scripts/check.sh")!
-  f.objects.delete("objects/" + script.sha256)
+  f.objects.delete(artifactFileKey(first.snapshot_id, script.path))
+  f.objects.delete(acquisitionObjectKey(script.sha256))
   f.clearCalls()
   f.requests.length = 0
   const selected = await f.run(
@@ -404,7 +413,8 @@ test("native takeover prevents a former Source path from cold acquisition and re
       exclude: ["scripts/check.sh"],
     },
   ])
-  f.objects.delete("objects/" + script.sha256)
+  f.objects.delete(artifactFileKey(first.snapshot_id, script.path))
+  f.objects.delete(acquisitionObjectKey(script.sha256))
   f.clearCalls()
   f.requests.length = 0
   await expect(

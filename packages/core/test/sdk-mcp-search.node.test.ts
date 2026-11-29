@@ -328,6 +328,7 @@ async function controlled<A>(
               )
               mcp.acceptedBearer = fixtureToken
             }
+            await source.startConsumer(options.env)
             if (seed) await seedGrant()
             return run({ root, source, f, mcp, rest, options, seedGrant })
           },
@@ -379,13 +380,16 @@ test("public noninteractive search reports missing MCP authorization without sta
 
 test("an invalid explicit MCP token cannot fall through to the cached OAuth grant", async () => {
   await controlled(async (c) => {
+    await (await c.source.startConsumer(c.options.env)).close()
+    const env = { ...c.options.env, NOTION_MCP_TOKEN: "owned_invalid_explicit_token" }
+    await c.source.startConsumer(env)
     let presented = 0
     await failure(
       contentSearch(
         { query },
         {
           ...c.options,
-          env: { ...c.options.env, NOTION_MCP_TOKEN: "owned_invalid_explicit_token" },
+          env,
           onAuthorize: async () => {
             presented++
           },
@@ -537,10 +541,10 @@ test("public search cancellation and expiry before preflight issue no HTTP reque
     const controller = new AbortController()
     controller.abort()
     await failure(contentSearch({ query }, { ...c.options, signal: controller.signal }), [
-      "MCP_CANCELLED",
+      "CANCELLED",
     ])
     await failure(contentSearch({ query }, { ...c.options, deadline: Date.now() - 1 }), [
-      "MCP_TIMEOUT",
+      "SERVICE_WAIT_TIMEOUT",
     ])
     expect(c.rest.calls).toEqual([])
     expect(c.mcp.calls).toEqual([])
@@ -548,7 +552,7 @@ test("public search cancellation and expiry before preflight issue no HTTP reque
 })
 
 test.each(["cancel", "deadline"] as const)(
-  "public search propagates %s to an in-flight MCP query",
+  "public search ends its %s wait while the service owns the in-flight MCP query",
   async (mode) => {
     await controlled(async (c) => {
       const reached = latch(),
@@ -569,7 +573,7 @@ test.each(["cancel", "deadline"] as const)(
             deadline: Date.now() + 15_000,
           },
         ),
-        [mode === "deadline" ? "MCP_TIMEOUT" : "MCP_CANCELLED"],
+        [mode === "deadline" ? "SERVICE_WAIT_TIMEOUT" : "CANCELLED"],
       )
       try {
         await Promise.race([

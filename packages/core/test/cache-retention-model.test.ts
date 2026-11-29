@@ -20,7 +20,7 @@ test("the shared retention classifier accepts only exact reconstructible cache a
     "cache/shared-github-blobs/../operations/a.json",
     "cache/shared-current-tree-validation/a.json",
     "cache/latest/a.json",
-    "snapshots/s_a.json",
+    "packages/s_a/manifest.json",
     "operations/shared-source-runs/a.json",
   ])
     expect(rebuildableCacheKey(key)).toBe(false)

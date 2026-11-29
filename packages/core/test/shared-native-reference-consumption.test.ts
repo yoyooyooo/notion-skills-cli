@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { exportSkill } from "../src/export.ts"
@@ -127,10 +128,11 @@ test("cross-Skill native Source reading references support public reads and cold
   const read = await f.run(readSkill(reference.ref, options))
   expect("content" in read && read.content).toBe(guideBody)
   expect(read.ref).not.toContain("file_id=")
-  f.objects.delete("objects/" + digest(guideBody))
+  f.objects.delete(artifactFileKey(read.snapshot_id, "references/guide.md"))
+  f.objects.delete("acquisition/blobs/" + digest(guideBody))
   f.clearCalls()
   f.requests.length = 0
-  const batch = await f.run(readResources({ version: 1, refs: [read.ref] }, options))
+  const batch = await f.run(readResources({ version: 2, refs: [read.ref] }, options))
   expect(batch.status, JSON.stringify(batch)).toBe("ready")
   if (batch.status !== "ready") throw new Error("Expected exact Source resource batch")
   expect(batch.files[0]?.content).toBe(guideBody)
@@ -154,7 +156,7 @@ test("public read and exported snapshot expose compiled native references and pr
   expect(
     read.native_references?.source_files.find((file) => file.path === "SKILL.md")?.body_sha256,
   ).toBe(digest(raw))
-  expect(f.objects.get("objects/" + digest(raw))).toEqual(encode(raw))
+  expect(f.objects.get("acquisition/blobs/" + digest(raw))).toEqual(encode(raw))
   expect(read.required).toEqual([])
   const pinned = fileRef(owner, "SKILL.md", read.snapshot_id)
   let archive: Uint8Array | undefined
@@ -190,7 +192,7 @@ test("body and relation-derived changes replace current index while exact parent
   const f = currentSnapshotFixture()
   f.bodies.set(skillPage, mention(id(100)))
   const first = await f.target(parseTarget(skillPage), options)
-  const original = structuredClone(f.json.get("snapshots/" + first.snapshot_id + ".json"))
+  const original = structuredClone(f.json.get(artifactManifestKey(first.snapshot_id)))
   f.bodies.set(skillPage, mention(id(101)))
   f.main.last_edited_time = new Date(Date.now() - 500).toISOString()
   for (const [key, value] of f.json)
@@ -200,7 +202,7 @@ test("body and relation-derived changes replace current index while exact parent
   expect(current.native_references?.index_sha256).not.toBe(first.native_references?.index_sha256)
   expect(current.native_references?.entries[0]?.file_id).toBe("support-1")
   expect(f.bodyCalls().length).toBe(1)
-  expect(f.json.get("snapshots/" + first.snapshot_id + ".json")).toEqual(original)
+  expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(original)
   f.clearCalls()
   const historical = await f.run(
     readSkill(fileRef(owner, "SKILL.md", first.snapshot_id), { offline: true }),
@@ -289,7 +291,7 @@ test("a missing fixed native reference manifest requires current reselection wit
   f.bodies.set(skillPage, mention(id(100)))
   const snapshot = await f.target(parseTarget(skillPage), options)
   const selected = fileRef(owner, "SKILL.md", snapshot.snapshot_id)
-  f.json.delete("snapshots/" + snapshot.snapshot_id + ".json")
+  f.json.delete(artifactManifestKey(snapshot.snapshot_id))
   f.objects.clear()
   f.bodies.set(skillPage, mention(id(101)))
   f.clearCalls()
@@ -313,7 +315,7 @@ test("a current selected directory without exact File bindings is rejected witho
     snapshot_id: snapshotId,
     version_id: version,
   })
-  f.json.set("snapshots/" + snapshotId + ".json", snapshot)
+  f.json.set(artifactManifestKey(snapshotId), snapshot)
   const original = canonicalSharedJson(snapshot)
   f.clearCalls()
   for (const path of ["SKILL.md", "references/0.md"]) {
@@ -324,6 +326,6 @@ test("a current selected directory without exact File bindings is rejected witho
     if (result._tag === "Failure")
       expect(["STATE_CORRUPT", "SHARED_FILE_BINDING_UNAVAILABLE"]).toContain(result.failure.code)
   }
-  expect(canonicalSharedJson(f.json.get("snapshots/" + snapshotId + ".json"))).toBe(original)
+  expect(canonicalSharedJson(f.json.get(artifactManifestKey(snapshotId)))).toBe(original)
   expect(f.calls).toHaveLength(0)
 })

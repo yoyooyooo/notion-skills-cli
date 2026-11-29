@@ -55,11 +55,11 @@ ntn-skills list
 
 `default_library` is the one optional global consumption preference. The SDK
 reads the same configuration and exposes read-only `resolveLibrary({ library? })`
-for hosts, including for empty Libraries. SDK v3 uses `library`; retired
+for hosts, including for empty Libraries. SDK v4 uses `library`; retired
 `database` and `entry` options are rejected. It does not introduce an SDK writer.
 Existing authentication selection remains independent of Library selection.
 
-`selectLibrary` in SDK 3 reads the current local selection without Notion requests.
+`selectLibrary` in SDK 4 reads the current local selection without Notion requests.
 Hosts call it when admitting a new input, then use `resolveLibrary` to validate a
 new root. A running input retains its captured root when the local default changes.
 

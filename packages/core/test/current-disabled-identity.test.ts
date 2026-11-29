@@ -22,7 +22,7 @@ test("a cold exact shared identity reports disabled instead of confusing directo
   f.clearCalls()
   const result = await f.run(
     consume(
-      { version: 1, targets: [ref], purpose: "inspect", freshness: { policy: "refresh" } },
+      { version: 2, targets: [ref], purpose: "inspect", freshness: { policy: "refresh" } },
       { library: library.library_id },
     ),
   )

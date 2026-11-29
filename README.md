@@ -152,7 +152,18 @@ Open the new `decision-review` page in the Skills table to see its editable
 instructions. Markdown becomes native Notion content; supporting non-text files
 retain their exact resource originals. The CLI supplies the internal fields.
 
-### 4. Find and read it
+### 4. Start local distribution, then find and read it
+
+Configure the user service from the installed daily package. It owns remote
+consumption and installs complete Default Skills into the shared local file Store.
+The Library list is explicit; include each Library this user wants distributed.
+
+```sh
+ntn-skills service configure "$library_id"
+ntn-skills service start
+ntn-skills service sync --library "$library_id"
+ntn-skills service status
+```
 
 ```sh
 ntn-skills list --library "$library_id" \
@@ -255,10 +266,15 @@ collide. A fixed selection keeps its chosen content locally; it is not remote
 history. `--offline` needs the selected local bytes. See [reading and cache
 behavior](skills/ntn-skills/references/integration.md#current-selection-and-cache).
 
-Skill content defaults to a one-hour cache window; catalogs default to 60 seconds.
-A new process can reuse complete, unexpired content in the same credential scope
-and Library without HTTP. Cache reads keep the original validation time. Use
-`--refresh` to request current remote validation, or set `--max-age` explicitly.
+Explicit remote reads retain a one-hour content cache window and a 60-second
+catalog window. Cache reads keep the original validation time. `--refresh`
+requests current validation through the service. Default Skills use complete
+local installations: Pi reads the local directory at the next independent input,
+and ordinary native hosts follow managed links. Local installed reads continue
+while the service is stopped. An explicit remote request then reports
+`SERVICE_UNAVAILABLE`; start the service to resume remote work. See
+[local distribution](docs/local-distribution.md) for configuration, references
+and total foreground/background cost.
 
 ## Agent setup
 
@@ -301,9 +317,11 @@ package. Inspect edited targets without activating them; keep an active task's
 selected content until explicitly changed.
 
 For Pi, follow [the Broker setup](https://github.com/yoyooyooo/pi-context-broker/blob/next/README.md).
-The Broker consumes the same library through its paired SDK and owns Pi
-connection configuration. Saving a connection is separate from reading content
-in a Pi session. OMP/Tern adaptation is deferred on `next`.
+The Broker adopts the CLI-owned local Default directory into Pi's native Skill
+registry and keeps accepted root/Requires references for the session. Non-Default
+discovery and missing-resource acquisition remain explicit remote actions through
+the same service. Saving a connection is separate from actual provider delivery.
+OMP/Tern adaptation is deferred on `next`.
 
 ## Documentation and development
 

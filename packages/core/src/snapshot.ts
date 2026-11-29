@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactLocal } from "./artifact-files.ts"
 import { Clock, Effect } from "effect"
 import {
   assertKnownSnapshotAccess,
@@ -378,7 +379,7 @@ function acquireTargetSnapshot(
           const store = yield* Store
           const files = yield* Effect.forEach(observed.snapshot.files, (file) =>
             store
-              .readBytes(`objects/${file.sha256}`)
+              .readBytes(artifactFileKey(observed.snapshot.snapshot_id, file.path))
               .pipe(Effect.map((bytes) => ({ path: file.path, bytes }))),
           )
           yield* Effect.try({
@@ -561,6 +562,8 @@ export interface ReadOptions extends ReadPolicyOptions, ConsumptionObservationOp
   readonly from?: string
   readonly lines?: string
   readonly output?: string
+  /** Materialize and return the exact local path, including binary resources. */
+  readonly local?: boolean
   readonly authoring?: boolean
 }
 
@@ -687,6 +690,10 @@ function readSkillContent(input: string, options: ReadOptions) {
       return yield* Effect.fail(
         fail("INVALID_ARGUMENT", "--output and --lines cannot be combined."),
       )
+    if (options.local && (options.output || options.lines))
+      return yield* Effect.fail(
+        fail("INVALID_ARGUMENT", "A local-path read cannot also export or select text lines."),
+      )
     let target: SkillTarget
     let acquired: Effect.Success<ReturnType<typeof acquireTargetSnapshot>>
     if (options.from) {
@@ -736,12 +743,13 @@ function readSkillContent(input: string, options: ReadOptions) {
     const store = yield* Store
     const bytes =
       files?.find((selected) => selected.path === path)?.bytes ??
-      (yield* store.readBytes(`objects/${file.sha256}`))
+      (yield* store.readBytes(artifactFileKey(snapshot.snapshot_id, file.path)))
     if (bytes.length !== file.bytes || (yield* sha256(bytes)) !== file.sha256)
       return yield* Effect.fail(
         fail("STATE_CORRUPT", "The cached file failed its content checksum."),
       )
     const metadata = {
+      local: artifactLocal(store.root, snapshot),
       record: snapshot.record,
       entrypoint: snapshot.entrypoint,
       scope: snapshot.scope,
@@ -754,16 +762,16 @@ function readSkillContent(input: string, options: ReadOptions) {
       ...(snapshot.materialization ? { materialization: snapshot.materialization } : {}),
       ...snapshotReferences(snapshot),
     }
+    const entrypoint = snapshot.files.find((entry) => entry.path === snapshot.entrypoint)
+    if (!entrypoint)
+      return yield* Effect.fail(fail("STATE_CORRUPT", "The snapshot has no entrypoint file."))
+    const proof = { bytes: bytes.length, sha256: file.sha256, entrypoint_sha256: entrypoint.sha256 }
+    if (options.local) return { ...metadata, ...proof }
     if (options.output) {
-      const entrypoint = snapshot.files.find((entry) => entry.path === snapshot.entrypoint)
-      if (!entrypoint)
-        return yield* Effect.fail(fail("STATE_CORRUPT", "The snapshot has no entrypoint file."))
       return {
         ...metadata,
         ...(yield* store.output(options.output, bytes)),
-        bytes: bytes.length,
-        sha256: file.sha256,
-        entrypoint_sha256: entrypoint.sha256,
+        ...proof,
       }
     }
     const content = yield* Effect.try({
@@ -802,6 +810,7 @@ function readSkillContent(input: string, options: ReadOptions) {
     }
     return {
       ...metadata,
+      ...proof,
       content: options.lines ? lines.slice(start - 1, end).join("\n") : content,
       range: { start, end, total_lines: lines.length },
       has_more: end < lines.length,

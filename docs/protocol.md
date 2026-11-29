@@ -1,6 +1,6 @@
 # CLI and SDK reference
 
-This reference describes the current `next` CLI and SDK 3.
+This reference describes the current `next` CLI and SDK 4.
 The [current library contract](current-contract.md) defines table ownership, current descriptors,
 operation states, and the remaining cutover work.
 Use [the usage guide](usage.md) for commands and [the authoring guide](shared-authoring.md) for complete imports.
@@ -45,6 +45,7 @@ The root schema is shallow; query an exact command path for its full definition.
 | `use` | Instructions and Requires expansion |
 | `files` | Complete selected file directory and returned refs |
 | `export` | Complete selected bytes in a local ZIP or directory |
+| `service configure/start/install/stop/status/sync/results/run` | Configure and supervise the one remote consumption owner; inspect bounded results and actual total work |
 | `skills` / `skills list` | Offline catalog of the product Skills shipped with this package |
 | `skills get NAME` | Exact bundled Markdown; `--full` includes supporting files and `--path` selects one file |
 | `skills path [NAME]` | Actual bundled catalog or Skill directory |
@@ -241,94 +242,85 @@ Omitted optional rules are removed.
 `--reconcile` observes an unresolved Profile intent without repeating its mutation.
 Profiles and Views do not bypass access or Enabled checks.
 
-## SDK 3
+## SDK 4
 
-The package exports the Node ESM module `ntn-skills/sdk` and its TypeScript declarations.
-`SDK_VERSION` is 3. Payload contract versions remain separate from the SDK version.
+The package exports `ntn-skills/sdk` and generated TypeScript declarations.
+`SDK_VERSION` is 4; consumer and resource-read contracts are both 2. Reference,
+read-output proof, effects and candidate snapshot versions remain independent.
+There is one accepted version of each contract and one real-file content Store.
 
 | Export | Result or behavior |
 | --- | --- |
-| `selectLibrary` | Capture the canonical root from the explicit selector or current local `default_library`; no Notion requests |
-| `readCandidateSnapshot` | Contract version 1 local discovery snapshot, known rejections and original observation time; no transport or scheduler |
-| `resolveLibrary` | Read-only resolution of one root and all four actual table bindings, including an empty Library |
-| `listCatalog`, `listSkills` | Directory metadata and bounded list pages |
-| `readSkill`, `listSkill` | Selected file read or complete file directory |
-| `resolveReference` | Version 1 relative-reference identity resolution from a fixed canonical containing File ref |
-| `consume` | Contract version 1 instruction preparation with complete manifests |
-| `readResources` | Contract version 1 acquisition of a bounded exact file set |
-| `decodeConsumeResult`, `decodeResourceReadResult` | Local validation of the corresponding result contract |
-| `compareNativeMarkdown` | Pure current-writer comparison of complete Native Markdown: `exact`, `normalized`, or `different`; preserves text, formatting, links, nesting, and code and rejects unsupported expected syntax |
+| `selectLibrary` | Select a canonical Library root from explicit input or local configuration, without HTTP |
+| `readLocalView` | Read V: the current complete local Default entries, original manifest metadata, Requires bindings, pending and failed targets, revision and owned projection root |
+| `readInstalled` | Inspect an exact installed artifact, its real paths and verified file readiness |
+| `consumeInstalled` | Prepare selected installed root/Requires artifacts entirely offline; preserve supplied accepted session bindings |
+| `reserveLocalSelection` | Under the shared acceptance/GC barrier, reserve exact artifacts or the current V and return a deadline |
+| `commitLocalSelection` | Atomically turn an unexpired candidate into accepted instance pins |
+| `releaseLocalSelection` | Cancel a candidate, or close the instance while preserving its bounded recovery window |
+| `readCandidateSnapshot` | Read existing explicit-discovery facts, original observation times and denials; never a Default admission source or remote fallback |
+| `serviceStatus`, `serviceSync` | Inspect the independent service or explicitly request observation and complete Default installation |
+| `resolveLibrary` | Request actual root/table verification through the service |
+| `listCatalog`, `listSkills` | Explicit remote discovery, with existing coverage and bounded pagination; an explicit offline option reads only existing facts |
+| `readSkill`, `listSkill` | Exact selected file read or complete file directory; local reads expose the Store's actual path |
+| `resolveReference` | Resolve a relative reference using its exact fixed containing File ref |
+| `consume` | Contract 2 complete instruction graph, real local root paths and immutable Requires bindings |
+| `readResources` | Contract 2 bounded acquisition of exact selected resources, including their real local paths |
+| `decodeConsumeResult`, `decodeResourceReadResult` | Validate the corresponding proof without network work |
+| `compareNativeMarkdown` | Pure complete Native Markdown comparison used by the existing management writer |
 
-SDK calls accept an optional environment, working directory, abort signal, and request-metrics callback.
-They use the same credential provider, Store, and request engine as the CLI.
-Consumption does not mutate Notion. Current import and Profile commands are CLI management entrypoints.
+Online operations submit versioned requests to the user service's private local
+socket. Importing the SDK starts no process, timer, observer or HTTP transport.
+The service owns its startup environment, credentials, cwd and remote work.
+`options.env` selects client roots and credential identity; it cannot replace the
+running daemon's Git executable or environment. A credential/origin mismatch
+returns `SERVICE_SCOPE_MISMATCH`. Apply changed service environment through an
+explicit service installation/restart. Each client can cancel its wait without
+cancelling work shared with another consumer. A missing service returns
+`SERVICE_UNAVAILABLE`; it never causes direct remote work in the SDK or Pi.
 
-`readCandidateSnapshot({ library, ...options })` returns `kind: "miss"`,
-`"blocked"`, or `"snapshot"`. It resolves the selected Library locally and uses
-the existing credential-to-scope mapping and catalog Store. It cannot verify a
-root, query a View, project a file, retrieve a body, or repair missing cache data.
-`CANDIDATE_SNAPSHOT_CONTRACT_VERSION` is 1. Hosts must check this capability in
-their selected SDK package before invoking it or requesting the notification
-below.
+Pure local calls use the established credential-to-scope binding. Installed
+consumption uses a closed HTTP transport and works with the service stopped.
+Unknown scope, missing selected bytes and observed denials remain explicit
+errors. No local miss silently upgrades the selection or starts a remote request.
+The old combined `listCatalog({directory})` and `onCatalogSettled` callback are
+removed. V owns Default admission; explicit discovery has one ordinary result.
 
-A snapshot carries canonical Skill and physical page identities, `coverage`,
-`stale`, exact `denials`, and the original `verifiedAt`/`fetched_at`. Reading a
-snapshot does not renew its age. The existing catalog slot retains the last
-complete directory separately from a later partial observation or failed
-attempt. Partial results may add confirmed candidates and suppress known
-disabled, unavailable, or denied targets. They do not become complete. A newer
-complete result replaces the directory, including a complete empty result.
-The existing SQLite generation fence rejects late older publications. Scope
-rejection blocks the snapshot; exact physical rejection suppresses only that
-target. A local miss or blocked result never triggers a remote fallback.
+A prepared result separates complete manifest metadata from materialized files.
+Every local artifact identifies `artifact_id`, `directory` and `entry_path` in
+`packages/ARTIFACT_ID/tree`. Non-Default preparation may materialize only the
+entry; supporting resources are acquired explicitly. Default publication requires
+every declared file and the full Requires closure to be verified before V/S.
 
-Combined `listCatalog({ directory, onCatalogSettled, ...options })` calls the
-optional `onCatalogSettled(): void` once after the full catalog has succeeded or
-failed and its available cache facts are published, before View/Profile work.
-It does not await the callback. A callback throw or rejected Promise cannot
-change the catalog result. Cancellation keeps the original abort behavior;
-hosts can read existing local facts after an earlier failure using their own
-operation completion handler.
+Hosts provide `options.consumer: {instance_id, pid}` when acceptance follows a
+menu or input decision. A successful result may include
+`local_reservation: {instance_id, reservation_id, expires_at}`. Commit it only
+after the request is accepted; release it on cancellation, handled input or late
+completion. A reservation expires after ten minutes by default. Expired commit
+clears it and returns `RESERVATION_EXPIRED`, requiring a new selection. Ordinary
+SDK calls without a deferred consumer commit after validating the successful
+result. Accepted pins have no activity TTL. See [local references](local-distribution.md#references-and-retirement).
 
-Hosts hydrate memory once and read another snapshot at that notification, so a
-slow Default View does not delay new candidates. Keystroke completion filters
-that memory. A displayed or selected
-candidate remains discovery metadata: `consume`/`readSkill` still check current
-authority, Requires, complete manifests, and actual bytes before host delivery.
-
-`resolveReference(relative, { from, ...options })` returns
-`{ version: 1, from, ref, effects }`. `from` is the exact fixed canonical reference
-of the file containing the link, including a supporting file when appropriate.
-Resolution uses the same Source-aware path as `readSkill(relative, { from })`, but
-does not fetch the target body. A same-owner result retains its fixed reference;
-a cross-owner result supplies the target identity so the host can preserve that
-target's own selected snapshot. It does not activate instructions or expand Requires.
-Source revision changes, ambiguous contributions and unavailable mappings fail
-explicitly; a host must not guess from the cache layout or substitute current bytes.
-
-Consumption effects contain exactly `version: 1`, `remote_writes`, and `author_content`.
-`remote_writes: "none"` requires `author_content: "unchanged"` and is backed by the
-read-only transport boundary. Hosts preserve `unknown` when a result is missing,
-invalid, or truncated; a later zero-write result cannot erase that uncertainty.
-The retired `retained` outcome and `retention` field are rejected, including an empty array.
-
-`consume` and `readResources` return discriminated `ready`, `failed`, or `cancelled` results.
-A ready result distinguishes complete manifest metadata from the files whose bytes are ready.
-Preparation does not establish host delivery or activation.
-The host remains responsible for those outcomes.
+Consumption effects contain exactly `version: 1`, `remote_writes`, and
+`author_content`. `remote_writes: "none"` requires `author_content: "unchanged"`.
+Unknown or incomplete effects remain unknown. Preparation, a local path and a
+candidate reservation do not prove model delivery, activation or turn completion.
+The host retains its actual provider/turn/projection guards.
 
 ```ts
-import { consume, SDK_VERSION } from "ntn-skills/sdk"
+import { consume, readLocalView, SDK_VERSION } from "ntn-skills/sdk"
 
+const localDefaults = await readLocalView({ library: "LIBRARY_ROOT_UUID" })
 const result = await consume(
-	{ version: 1, targets: ["EXACT_REF_FROM_LIST"], purpose: "use" },
-	{ library: "LIBRARY_ROOT_UUID" },
+  { version: 2, targets: ["EXACT_REF_FROM_EXPLICIT_DISCOVERY"], purpose: "use" },
+  { library: "LIBRARY_ROOT_UUID" },
 )
 ```
 
-The generated SDK declarations own the exact input and output types.
-Nonempty `requestedFiles` in `consume` is reserved and rejected.
-Use `readResources` for a selected supporting-file set.
+`consume` and `readResources` return `ready`, `failed`, or `cancelled` results.
+Nonempty `requestedFiles` in `consume` remains reserved and rejected; use
+`readResources` for an exact supporting-file set. Generated declarations own
+the complete input and output shapes.
 
 ## Requests and limits
 
@@ -403,7 +395,7 @@ An explicit root names the application directory itself.
 Pending current operations belong to local state and are not cache entries.
 `ctl cache clear` retires disposable observations without resolving an operation or changing Notion.
 It preserves credential-to-scope authorization bindings and known denials, and does not
-delete fixed manifests or content objects. Its `entries` and `retired` receipts exclude
+delete installed artifact manifests or file trees. Its `entries` and `retired` receipts exclude
 the preserved identity bindings. Current eligibility and body freshness still retire.
 Fixed reads, directory inspection and exports require a locally known binding for the
 selected credential and API origin that matches the snapshot's scope. An unknown
@@ -411,7 +403,17 @@ binding fails with `CACHE_SCOPE_UNAVAILABLE`; a different bound scope fails with
 `SNAPSHOT_SCOPE_MISMATCH`. The same credential can read complete fixed bytes offline
 after clearing observations, subject to known denials. This check makes no remote
 authorization request; a missing binding requires explicit current validation first.
-Uninstalling the package does not remove these directories.
+`distribution.sqlite` holds accepted targets, serving references, link ownership
+and consumer/producer references. `packages/ARTIFACT_ID/manifest.json` and `tree/`
+are the sole consumer content representation. `roots/default/BINDING/` contains
+owned native-host symlinks. Bounded acquisition staging belongs to the cache
+root and is not another consumer reader. `service/` holds the lifetime lock and
+bounded durable operation results. `consumer-service.json` is user configuration.
+
+`ctl cache gc` and background collection use the same reference barrier. They
+protect V, actual S, producer/candidate/client references and unfinished management
+operations. No online GC mode or Broker-private copy Store remains. Uninstalling
+the package does not remove these directories; stop its user service first.
 
 ## Failure boundaries
 

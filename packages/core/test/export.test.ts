@@ -1,3 +1,4 @@
+import { artifactFileKey } from "../src/artifact-files.ts"
 import { parseTarget } from "../src/ref.ts"
 import { convertPortable } from "../../portable-converter/src/converter.ts"
 import { expect, test } from "bun:test"
@@ -166,7 +167,10 @@ test("export rejects a corrupt current object before creating any output", async
   const f = currentSnapshotFixture()
   const snapshot = await f.target(parseTarget(currentSkillPage))
   const file = snapshot.files.find((file) => file.path === "references/0.md")!
-  f.objects.set(`objects/${file.sha256}`, currentBytes("Corrupt current bytes"))
+  f.objects.set(
+    artifactFileKey(snapshot.snapshot_id, file.path),
+    currentBytes("Corrupt current bytes"),
+  )
   let writes = 0
   const result = await f.run(
     Effect.gen(function* () {

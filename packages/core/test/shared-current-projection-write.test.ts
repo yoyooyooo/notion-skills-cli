@@ -1,3 +1,4 @@
+import { artifactFileKey } from "../src/artifact-files.ts"
 import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { createHash } from "node:crypto"
@@ -453,7 +454,7 @@ test("a corrupt cached original is rejected before any projection or finite Reco
   const { f, written } = await seed()
   const index = await f.run(queryCurrentSkillIndex(library, written.page_id))
   if (index.main.content.kind !== "resource") throw new Error("Expected a resource main")
-  f.objects.set(`objects/${index.main.content.sha256}`, testBytes("corrupt"))
+  f.objects.set(`acquisition/blobs/${index.main.content.sha256}`, testBytes("corrupt"))
   f.clearCalls()
   await expect(
     f.run(projectCurrentSkill(library, { target: written.page_id, operation_id: "bad-bytes" })),
@@ -640,7 +641,7 @@ test.each(["unchanged", "disabled", "applying", "revision"] as const)(
         )
       }),
     )
-    f.objects.set(`objects/${manifest[0]!.sha256}`, originals.get("upstream/SKILL.md")!)
+    f.objects.set(`acquisition/blobs/${manifest[0]!.sha256}`, originals.get("upstream/SKILL.md")!)
     f.clearCalls()
     if (change !== "unchanged") {
       await expect(
@@ -881,7 +882,7 @@ async function seedSourceReading(
   }
   for (const [n, file] of manifest.entries()) {
     const path = file.path.slice("upstream/".length)
-    f.objects.set("objects/" + file.sha256, originals.get(path)!)
+    f.objects.set("acquisition/blobs/" + file.sha256, originals.get(path)!)
     if (
       options.rows !== false &&
       path !== "SKILL.md" &&
@@ -1028,8 +1029,12 @@ test.each(["resource", "source"] as const)(
     expect(snapshotAfter.files).toEqual(snapshotBefore.files)
     const consumedMain = snapshotAfter.files.find((file) => file.path === "SKILL.md")!
     const consumedGuide = snapshotAfter.files.find((file) => file.path === "references/render.md")!
-    expect(f.objects.get("objects/" + consumedMain.sha256)).toEqual(original)
-    expect(f.objects.get("objects/" + consumedGuide.sha256)).toEqual(guide)
+    expect(f.objects.get(artifactFileKey(snapshotAfter.snapshot_id, consumedMain.path))).toEqual(
+      original,
+    )
+    expect(f.objects.get(artifactFileKey(snapshotAfter.snapshot_id, consumedGuide.path))).toEqual(
+      guide,
+    )
     f.clearCalls()
     const repeat = await f.run(
       projectCurrentSkill(library, { target: written.page_id, operation_id: "frontmatter-repeat" }),

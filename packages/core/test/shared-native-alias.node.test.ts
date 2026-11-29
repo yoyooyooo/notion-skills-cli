@@ -163,7 +163,7 @@ test("public Node read/export with real SQLite completes current native forms an
           first.native_references?.source_files.find((file) => file.path === "SKILL.md")
             ?.completion_sha256,
         ).toMatch(/^[a-f0-9]{64}$/u)
-        expect(new Uint8Array(yield* store.readBytes("objects/" + digest(raw)))).toEqual(
+        expect(new Uint8Array(yield* store.readBytes("acquisition/blobs/" + digest(raw)))).toEqual(
           encode(raw),
         )
         expect(x.blockCalls).toHaveLength(1)
@@ -232,7 +232,7 @@ test("public Node/SQLite read rejects an unknown non-page alias before publishin
         ),
       )
       const store = yield* Store
-      expect(yield* store.listKeys("snapshots/")).toEqual([])
+      expect(yield* store.listKeys("packages/")).toEqual([])
       return result
     }).pipe(Effect.provide(StoreLive), Effect.provide(x.config)),
   )

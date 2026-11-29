@@ -410,7 +410,7 @@ describe("current exact resources", () => {
     const f = fixture()
     const { prepared, row } = await f.seed(new Uint8Array([1, 2, 3]))
     property(property(row.properties).kind).select = { name: "object" }
-    f.objects.set(`objects/${prepared.content.sha256}`, new Uint8Array([1, 2, 3]))
+    f.objects.set(`acquisition/blobs/${prepared.content.sha256}`, new Uint8Array([1, 2, 3]))
     await expect(
       f.run(
         loadCurrentSharedResourceContent(library, {

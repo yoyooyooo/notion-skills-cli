@@ -10,6 +10,7 @@ guides for later changes and the reference documents for exact behavior.
 | Set up an existing library or inspect interrupted initialization | [Setup](../skills/notion/ntn-skills-maintain/references/setup.md) |
 | Select a Library, switch defaults, or isolate test databases | [Library roots and selection](library-roots.md) |
 | Move an existing installation to root-page identity | [Library root migration](library-root-migration.md) |
+| Configure local Default distribution and the user service | [Local distribution](local-distribution.md) |
 | Discover, read, use, and export content | [Usage](usage.md) |
 | Write Skill refs, choose Library context, or copy a local batch | [Reference contract](skill-reference-redesign.md) and [batch import](shared-authoring.md#import-an-explicit-local-batch) |
 | Authorize hosted MCP and search remote Notion content | [Remote content search](notion-mcp.md) |
@@ -31,7 +32,7 @@ guides for later changes and the reference documents for exact behavior.
 Use `ntn-skills schema COMMAND...` or the selected command's `--help`. Both
 come from the registered parser.
 
-The root commands are `list`, `read`, `use`, `files`, `export`, `schema`, `auth`, and `ctl`.
+The root commands are `list`, `read`, `use`, `files`, `export`, `skills`, `service`, `schema`, `auth`, and `ctl`.
 `auth mcp` manages the independent hosted-search token or OAuth connection.
 `ctl library` contains `init`, `inspect`, `files`, `operation`, `skill`, `import`, `import-batch`, `members-plan`,
 `projection`, `source`, and the singular `profile` family.

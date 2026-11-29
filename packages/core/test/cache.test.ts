@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { fileRef } from "../src/ref.ts"
 import { expect, test } from "bun:test"
 import { Clock, Crypto, Effect, Fiber, FileSystem, Path } from "effect"
@@ -288,13 +289,13 @@ test("C4/C5 strong refresh sees reference-only changes; same version reuses immu
   const fresh = await f.run(readSkill(page, { refresh: true, path: "references/guide.md" }))
   expect("content" in fresh && fresh.content).toBe("Changed reference.")
   expect(fresh.snapshot_id).not.toBe(first.snapshot_id)
-  const manifests = [...f.json.keys()].filter((key) => key.startsWith("snapshots/"))
+  const manifests = [...f.json.keys()].filter((key) => key.startsWith("packages/"))
   const objects = f.objects.size
   f.time(1_000_200)
   const same = await f.run(readSkill(page, { refresh: true }))
   expect(same.snapshot_id).toBe(fresh.snapshot_id)
   expect(same.freshness?.validated_at).not.toBe(fresh.freshness?.validated_at)
-  expect([...f.json.keys()].filter((key) => key.startsWith("snapshots/"))).toEqual(manifests)
+  expect([...f.json.keys()].filter((key) => key.startsWith("packages/"))).toEqual(manifests)
   expect(f.objects.size).toBe(objects)
 })
 
@@ -445,7 +446,7 @@ for (const target of [page, logicalId])
     test(`SC12 ${code} during refresh fences current ${target} without changing old pins`, async () => {
       const f = fixture()
       const first = await f.run(readSkill(target, { library: currentLibrary.library_id }))
-      const manifest = f.json.get(`snapshots/${first.snapshot_id}.json`)
+      const manifest = f.json.get(artifactManifestKey(first.snapshot_id))
       f.time(1_000_100)
       f.deny(code, code === "AUTH_REQUIRED" ? "v1/users/me" : `v1/pages/${page}/markdown`)
       const refresh = await f.run(
@@ -494,7 +495,7 @@ for (const target of [page, logicalId])
         ).rejects.toMatchObject({ code })
       }
       expect(f.requests.length).toBe(before)
-      expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toEqual(manifest)
+      expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(manifest)
       f.allow()
       const recovered = await f.run(readSkill(target, { library: currentLibrary.library_id }))
       expect(recovered.source).toBe("notion")
@@ -669,7 +670,10 @@ test("C10 files lists the fixed manifest while selected reads and full exports r
   const f = fixture()
   const snapshot = await f.run(openSkill(page))
   const ref = snapshot.files.find((file) => file.path === "references/guide.md")!
-  f.objects.set(`objects/${ref.sha256}`, new TextEncoder().encode("corrupt"))
+  f.objects.set(
+    artifactFileKey(snapshot.snapshot_id, ref.path),
+    new TextEncoder().encode("corrupt"),
+  )
   const before = f.requests.length
   const pinned = await f.run(listSkill(snapshot.snapshot_id))
   expect(pinned.files.map((file) => file.path)).toEqual(snapshot.files.map((file) => file.path))
@@ -941,7 +945,7 @@ test("current snapshots require explicit Default Context metadata", async () => 
   const original = await f.run(openSkill(page))
   for (const [key, value] of f.json) {
     const legacy = JSON.parse(JSON.stringify(value))
-    if (key.startsWith("snapshots/")) delete legacy.record.default_context
+    if (key.startsWith("packages/")) delete legacy.record.default_context
     if (key.startsWith("cache/latest/")) delete legacy.default_context
     f.json.set(key, legacy)
   }

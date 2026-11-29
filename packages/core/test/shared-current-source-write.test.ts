@@ -90,6 +90,7 @@ const font = new Uint8Array([119, 79, 70, 70, 0, 255, 1]),
 function observation(
   commit = firstCommit,
   names: readonly string[] = ["alpha", "beta"],
+  frontmatter: Readonly<Record<string, string>> = {},
 ): SourceSnapshot {
   const version = commit === firstCommit ? "one" : "two"
   return {
@@ -107,7 +108,7 @@ function observation(
           {
             path: "SKILL.md",
             bytes: testBytes(
-              `---\nname: ${name}\ndescription: Current ${name} files\n---\n# ${name}\n\nComplete source document.\n`,
+              `---\nname: ${name}\ndescription: Current ${name} files\n${frontmatter[name] ?? ""}---\n# ${name}\n\nComplete source document.\n`,
             ),
             mode: "100644" as const,
           },
@@ -243,6 +244,146 @@ async function assertReady(f: ReturnType<typeof currentWriteFixture>) {
   expect(pendingKeys(f)).toEqual([])
   expect(operationRecords(f)).toEqual([])
 }
+
+test("the exact Source main vetoes an existing Default without overwriting unrelated management fields", async () => {
+  const f = currentWriteFixture(parent)
+  const native = await seedNative(f)
+  const observed = observation(firstCommit, ["alpha", "beta"], {
+    alpha: "disable-model-invocation: true\n",
+    beta: "disable-model-invocation: true\n",
+  })
+  const successor = observation(secondCommit, ["alpha", "beta"], {
+    alpha: "disable-model-invocation: false\n",
+  })
+  const http = provider([observed, successor])
+  const prepared = await f.run(prepareCurrentSourceFromDiscovery(declaration, observed))
+  const initial = await f.run(
+    http.use(
+      writePreparedCurrentSource(library, {
+        prepared,
+        operation_id: "default-veto-seed",
+      }),
+    ),
+  )
+  const alpha = initial.targets.find((target) => target.skill_id === "skill-alpha")
+  if (alpha === undefined || alpha.page_id === null)
+    throw new Error("The Source must create its exact main owner.")
+  const alphaRow = f.pages.get(alpha.page_id)
+  const betaRow = f.pages.get(native.page_id)
+  if (alphaRow === undefined || betaRow === undefined)
+    throw new Error("The owners must remain visible.")
+  const fields = library.skills.property_ids
+  const set = (row: Record<string, unknown>, field: string, value: Record<string, unknown>) => {
+    const id = fields[field]
+    if (id === undefined) throw new Error(`Missing fixture field ${field}.`)
+    property(row.properties)[id] = { ...property(property(row.properties)[id]), ...value }
+  }
+  set(alphaRow, "Default Context", { checkbox: true })
+  set(betaRow, "Default Context", { checkbox: true })
+  set(alphaRow, "Name", { title: sourceRich("Human chosen name") })
+  set(alphaRow, "Description", { rich_text: sourceRich("Human chosen description") })
+  set(alphaRow, "Enabled", { checkbox: false })
+  set(alphaRow, "Tags", { multi_select: [{ id: "human-tag", name: "keep" }] })
+  set(alphaRow, "Requires", { relation: [{ id: native.page_id }] })
+  const preserved = Object.fromEntries(
+    ["Name", "Description", "Enabled", "Tags", "Members", "Requires"].map((field) => [
+      field,
+      structuredClone(property(alphaRow.properties)[fields[field]!]),
+    ]),
+  )
+  f.clearCalls()
+  const applied = await f.run(
+    http.use(
+      writePreparedCurrentSource(library, {
+        prepared,
+        operation_id: "default-veto-calibrate",
+      }),
+    ),
+  )
+  expect(applied.status).toBe("applied")
+  expect((await f.run(queryCurrentSkillIndex(library, alpha.page_id))).default_context).toBe(false)
+  // beta's denying upstream SKILL.md is mounted at vendor/SKILL.md; its exact
+  // native main is allowed, so the supporting declaration cannot veto beta.
+  expect((await f.run(queryCurrentSkillIndex(library, native.page_id))).default_context).toBe(true)
+  for (const [field, value] of Object.entries(preserved))
+    expect(property(f.pages.get(alpha.page_id)?.properties)[fields[field]!]).toEqual(value)
+  f.clearCalls()
+  expect(
+    (
+      await f.run(
+        http.use(
+          writePreparedCurrentSource(library, {
+            prepared,
+            operation_id: "default-veto-repeat",
+          }),
+        ),
+      )
+    ).status,
+  ).toBe("unchanged")
+  expect(f.mutations()).toEqual([])
+  const next = await f.run(prepareCurrentSourceFromDiscovery(declaration, successor))
+  await f.run(
+    http.use(
+      writePreparedCurrentSource(library, {
+        prepared: next,
+        operation_id: "default-veto-removed",
+      }),
+    ),
+  )
+  expect((await f.run(queryCurrentSkillIndex(library, alpha.page_id))).default_context).toBe(false)
+  expect((await f.run(queryCurrentSkillIndex(library, native.page_id))).default_context).toBe(true)
+  await assertReady(f)
+})
+
+test("an accepted lost Default veto PATCH keeps its original intent and is never replayed", async () => {
+  const f = currentWriteFixture(parent)
+  const observed = observation(firstCommit, ["alpha"], {
+    alpha: "disable-model-invocation: true\n",
+  })
+  const selected = {
+    ...declaration,
+    contributions: declaration.contributions.filter((entry) => entry.skill_id === "skill-alpha"),
+  }
+  const http = provider([observed])
+  const prepared = await f.run(prepareCurrentSourceFromDiscovery(selected, observed))
+  const initial = await f.run(
+    http.use(writePreparedCurrentSource(library, { prepared, operation_id: "veto-ack-seed" })),
+  )
+  const pageId = initial.targets[0]?.page_id
+  if (pageId === null || pageId === undefined) throw new Error("The main owner must exist.")
+  const row = f.pages.get(pageId)
+  const field = library.skills.property_ids["Default Context"]
+  if (row === undefined || field === undefined) throw new Error("The Default property must exist.")
+  property(property(row.properties)[field]).checkbox = true
+  f.clearCalls()
+  f.failNext({ kind: "default-context", outcome: "accepted" })
+  const input = { prepared, operation_id: "veto-ack-calibrate" }
+  await expect(f.run(http.use(writePreparedCurrentSource(library, input)))).rejects.toMatchObject({
+    code: "WRITE_OUTCOME_UNKNOWN",
+  })
+  expect(property(property(f.pages.get(pageId)?.properties)[field]).checkbox).toBe(false)
+  const writes = () =>
+    f
+      .mutations()
+      .filter(
+        (call) =>
+          call.path === `v1/pages/${pageId}` &&
+          property(property(property(call.body).properties)[field]).checkbox === false,
+      )
+  expect(writes()).toHaveLength(1)
+  const resumedFrom = f.calls.length
+  await expect(
+    f.run(http.use(writePreparedCurrentSource(library, { ...input, mode: "resume" }))),
+  ).rejects.toMatchObject({ code: "CURRENT_OPERATION_UNRESOLVED" })
+  expect(writes()).toHaveLength(1)
+  expect(
+    f.calls
+      .slice(resumedFrom)
+      .filter((call) => call.method !== "GET" && !call.path.includes("/query")),
+  ).toEqual([])
+  expect((await f.run(queryCurrentSkillIndex(library, pageId))).default_context).toBe(false)
+  expect(pendingKeys(f).length).toBeGreaterThan(0)
+})
 
 test("a Source successor waits for the original unique child CREATE to settle and preserves identities and native edits", async () => {
   const f = currentWriteFixture(parent),

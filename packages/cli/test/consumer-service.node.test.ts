@@ -1,0 +1,416 @@
+import { mkdtemp, realpath, readFile, readlink, readdir, mkdir, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, test } from "vitest"
+import { randomUUID } from "node:crypto"
+import { property } from "../../core/src/model.ts"
+import { fileRef } from "../../core/src/ref.ts"
+import { skillIdentity } from "../../core/src/shared-content.ts"
+import { nativeGraphFixture } from "../../core/test/graph-prepare-live-fixture.ts"
+import { librarySchemaResponse } from "../../core/test/library-schema-fixture.ts"
+import * as sdk from "../src/sdk.ts"
+
+const { startSdkSourceFixture } = await import(
+  new URL("../../../scripts/sdk-source-fixture.mjs", import.meta.url).href
+)
+async function sample(defaultContext = true, concurrency = 2) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "ntn-service-"))
+  const f = nativeGraphFixture({ width: 1, filesPerSkill: 1 }),
+    library = f.descriptor
+  property(property(f.pages[0]).properties).default = {
+    id: "default",
+    type: "checkbox",
+    checkbox: defaultContext,
+  }
+  const source = await startSdkSourceFixture(
+    {
+      notion: {
+        library,
+        main: structuredClone(f.pages[0]),
+        skills: structuredClone(f.pages),
+        files: structuredClone(f.files),
+        records: [],
+        sources: [],
+        bodies: Object.fromEntries(f.bodies),
+        root: librarySchemaResponse("v1/pages/" + library.library_id, library),
+        root_children: property(
+          librarySchemaResponse("v1/blocks/" + library.library_id + "/children", library),
+        ).results,
+        databases: (["skills", "files", "records", "sources"] as const).map((role) =>
+          librarySchemaResponse("v1/databases/" + library[role].database_id, library),
+        ),
+        data_sources: (["skills", "files", "records", "sources"] as const).map((role) =>
+          librarySchemaResponse("v1/data_sources/" + library[role].data_source_id, library),
+        ),
+      },
+    },
+    join(root, "requests.jsonl"),
+  )
+  const env = {
+    PATH: process.env.PATH,
+    NOTION_API_TOKEN: "service-fixture-token",
+    NOTION_API_BASE_URL: source.origin,
+    NTN_SKILLS_HOME: join(root, "state"),
+    NTN_SKILLS_CONFIG_HOME: join(root, "config"),
+    NTN_SKILLS_CACHE_HOME: join(root, "cache"),
+    NTN_SKILLS_SCHEDULER_ROOT: join(root, "scheduler"),
+    NTN_SKILLS_NOTION_INTERVAL_MS: "100",
+  }
+  const options = { env, library: library.library_id, metrics: true }
+  await mkdir(env.NTN_SKILLS_CONFIG_HOME, { recursive: true })
+  await writeFile(
+    join(env.NTN_SKILLS_CONFIG_HOME, "consumer-service.json"),
+    JSON.stringify({
+      version: 1,
+      libraries: [],
+      observe_interval_ms: 300000,
+      preparation_concurrency: concurrency,
+    }),
+    { mode: 0o600 },
+  )
+  const service = await source.startConsumer(env)
+  const target = fileRef(skillIdentity(library.library_id, "a"), "SKILL.md")
+  return { root, f, source, options, library, service, target }
+}
+const ready = (value: sdk.ConsumeResult) => {
+  expect(value.status, JSON.stringify(value)).toBe("ready")
+  if (value.status !== "ready") throw new Error("Preparation was not ready")
+  return value
+}
+
+test("one service installs complete Defaults, keeps zero-change storage stable and survives offline consumption", async () => {
+  const c = await sample()
+  try {
+    const sync = property(await sdk.serviceSync({ library: c.library.library_id }, c.options))
+    expect(sync.results, JSON.stringify(sync)).toBeDefined()
+    const view = await sdk.readLocalView(c.options)
+    expect(view.entries).toHaveLength(1)
+    const entry = view.entries[0]!
+    expect(entry.requires).toHaveLength(1)
+    expect(await readFile(entry.local.entry_path, "utf8")).toContain("# a instruction")
+    expect(await readFile(join(entry.local.directory, "references/0.md"), "utf8")).toContain(
+      "Resource a 0",
+    )
+    const links = await readdir(view.projection_root)
+    expect(links).toHaveLength(1)
+    expect(await readlink(join(view.projection_root, links[0]!))).toBe(entry.local.directory)
+    const packages = await readdir(join(c.options.env.NTN_SKILLS_HOME, "packages"))
+    const beforeBodies = c.source.requests.filter((row: { path: string }) =>
+      row.path.endsWith("/markdown"),
+    ).length
+    await sdk.serviceSync({ library: c.library.library_id }, c.options)
+    expect((await sdk.readLocalView(c.options)).revision).toBe(view.revision)
+    expect(await readdir(join(c.options.env.NTN_SKILLS_HOME, "packages"))).toEqual(packages)
+    expect(
+      c.source.requests.filter((row: { path: string }) => row.path.endsWith("/markdown")),
+    ).toHaveLength(beforeBodies)
+    const status = property(await sdk.serviceStatus(c.options))
+    expect(property(status.totals).total_requests).toBe(c.source.requests.length)
+    await c.service.close()
+    const beforeOffline = c.source.requests.length
+    const result = ready(
+      await sdk.consumeInstalled(
+        {
+          library: c.library.library_id,
+          artifact_ids: [entry.local.artifact_id],
+          requires: entry.requires.map((item) => item.local.artifact_id),
+        },
+        c.options,
+      ),
+    )
+    expect(result.preparation.nodes.filter((node) => node.state === "prepared")).toHaveLength(2)
+    const supporting = result.entries[0]!.manifest.files.find(
+      (file) => file.path === "references/0.md",
+    )!
+    const resource = await sdk.readSkill(
+      fileRef(result.entries[0]!.id, supporting.path, result.entries[0]!.manifest.snapshot_id),
+      { ...c.options, offline: true, local: true },
+    )
+    expect(resource.local.directory).toBe(result.entries[0]!.local.directory)
+    expect(
+      await sdk.consume(
+        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        c.options,
+      ),
+    ).toMatchObject({ status: "failed", error: { code: "SERVICE_UNAVAILABLE" } })
+    expect(c.source.requests).toHaveLength(beforeOffline)
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)
+
+test("an entry-ready non-Default becomes a new complete Default without changing accepted old metadata", async () => {
+  const c = await sample(false)
+  try {
+    const consumer = { instance_id: "test_" + randomUUID(), pid: process.pid }
+    const before = ready(
+      await sdk.consume(
+        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        { ...c.options, consumer },
+      ),
+    )
+    const old = before.entries.find((entry) => entry.manifest.record.alias === "a")!
+    expect(old.manifest.record.default_context).toBe(false)
+    await sdk.commitLocalSelection(before.local_reservation!, c.options)
+    for (const page of [c.source.notion.main, ...c.source.notion.skills])
+      if (page.id === c.f.pages[0]!.id)
+        property(page.properties).default = { id: "default", type: "checkbox", checkbox: true }
+    await sdk.serviceSync({ library: c.library.library_id }, c.options)
+    const view = await sdk.readLocalView(c.options)
+    expect(view.failed).toEqual([])
+    expect(view.entries).toHaveLength(1)
+    const current = view.entries[0]!
+    expect(current.record.default_context).toBe(true)
+    expect(current.local.artifact_id).not.toBe(old.local.artifact_id)
+    expect(await readFile(join(current.local.directory, "references/0.md"), "utf8")).toContain(
+      "Resource a 0",
+    )
+    const previous = ready(
+      await sdk.consumeInstalled(
+        {
+          library: c.library.library_id,
+          artifact_ids: [old.local.artifact_id],
+          requires: before.entries
+            .filter((entry) => entry !== old)
+            .map((entry) => entry.local.artifact_id),
+        },
+        { ...c.options, consumer },
+      ),
+    )
+    expect(
+      previous.entries.find((entry) => entry.id === old.id)?.manifest.record.default_context,
+    ).toBe(false)
+    await sdk.releaseLocalSelection({ instance_id: consumer.instance_id }, c.options)
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)
+
+test("cancellation while reading the local credential fingerprint submits no remote work", async () => {
+  const c = await sample(false)
+  try {
+    const before = property(property(await sdk.serviceStatus(c.options)).totals).operations
+    const controller = new AbortController()
+    const pending = sdk.consume(
+      { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+      { ...c.options, signal: controller.signal },
+    )
+    controller.abort()
+    expect(await pending).toMatchObject({ status: "cancelled" })
+    expect(property(property(await sdk.serviceStatus(c.options)).totals).operations).toBe(before)
+    expect(c.source.requests).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 30000)
+
+test("the resource read budget includes waiting behind another service job", async () => {
+  const c = await sample(false, 1)
+  try {
+    const initial = ready(
+      await sdk.consume(
+        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        c.options,
+      ),
+    )
+    const root = initial.entries.find((entry) => entry.manifest.record.alias === "a")!
+    const hold = c.source.holdNext({
+      method: "GET",
+      path: "/v1/pages/" + c.f.pages[0]!.id + "/markdown",
+    })
+    const preparing = sdk.consume(
+      {
+        version: sdk.CONSUMER_CONTRACT_VERSION,
+        targets: [c.target],
+        purpose: "use",
+        freshness: { policy: "refresh" },
+      },
+      c.options,
+    )
+    await hold.reached
+    try {
+      const before = c.source.requests.length
+      const startedAt = Date.now()
+      const result = await sdk.readResources(
+        {
+          version: sdk.RESOURCE_READ_CONTRACT_VERSION,
+          refs: [fileRef(root.id, "references/0.md", root.manifest.snapshot_id)],
+          budget: { timeBudgetMs: 60 },
+        },
+        c.options,
+      )
+      expect(result).toMatchObject({ status: "failed", error: { code: "RESOURCE_TIME_BUDGET" } })
+      expect(Date.now() - startedAt).toBeLessThan(2000)
+      expect(c.source.requests).toHaveLength(before)
+    } finally {
+      hold.release()
+    }
+    ready(await preparing)
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)
+
+test("two explicit consumers share remote work and receive separate cancellable local handoffs", async () => {
+  const c = await sample(false)
+  try {
+    const consumers = [0, 1].map(() => ({ instance_id: "test_" + randomUUID(), pid: process.pid }))
+    const results = await Promise.all(
+      consumers.map((consumer) =>
+        sdk.consume(
+          {
+            version: sdk.CONSUMER_CONTRACT_VERSION,
+            targets: [c.target],
+            purpose: "use",
+          },
+          { ...c.options, consumer },
+        ),
+      ),
+    )
+    const first = ready(results[0]!),
+      second = ready(results[1]!)
+    expect(first.entries.map((entry) => entry.local)).toEqual(
+      second.entries.map((entry) => entry.local),
+    )
+    expect(first.local_reservation?.instance_id).toBe(consumers[0]!.instance_id)
+    expect(second.local_reservation?.instance_id).toBe(consumers[1]!.instance_id)
+    expect(first.local_reservation?.reservation_id).not.toBe(
+      second.local_reservation?.reservation_id,
+    )
+    expect(
+      property(property(await sdk.serviceStatus(c.options)).totals).coalesced,
+    ).toBeGreaterThanOrEqual(1)
+    await sdk.commitLocalSelection(first.local_reservation!, c.options)
+    await sdk.releaseLocalSelection(second.local_reservation!, c.options)
+    expect((await sdk.readLocalView(c.options)).entries).toHaveLength(0)
+    expect(
+      c.source.requests.filter(
+        (row: { method: string; path: string }) =>
+          row.method !== "GET" && !row.path.endsWith("/query"),
+      ),
+    ).toEqual([])
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)
+
+test("Default-off withdraws managed visibility while an accepted immutable selection stays readable", async () => {
+  const c = await sample()
+  try {
+    await sdk.serviceSync({ library: c.library.library_id }, c.options)
+    const consumer = { instance_id: "test_" + randomUUID(), pid: process.pid }
+    const reservation = await sdk.reserveLocalSelection(
+      { ...consumer, library: c.library.library_id },
+      c.options,
+    )
+    const selected = reservation.view.entries[0]!
+    await sdk.commitLocalSelection(
+      { instance_id: consumer.instance_id, reservation_id: reservation.reservation_id },
+      c.options,
+    )
+    for (const page of [c.source.notion.main, ...c.source.notion.skills])
+      if (page.id === c.f.pages[0]!.id)
+        property(page.properties).default = { id: "default", type: "checkbox", checkbox: false }
+    await sdk.serviceSync({ library: c.library.library_id }, c.options)
+    expect((await sdk.readLocalView(c.options)).entries).toHaveLength(0)
+    expect(await readdir(reservation.view.projection_root)).toEqual([])
+    const fixed = ready(
+      await sdk.consumeInstalled(
+        {
+          library: c.library.library_id,
+          artifact_ids: [selected.local.artifact_id],
+          requires: selected.requires.map((item) => item.local.artifact_id),
+        },
+        { ...c.options, consumer },
+      ),
+    )
+    expect(fixed.entries[0]!.local.artifact_id).toBe(selected.local.artifact_id)
+    ready(
+      await sdk.consume(
+        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        c.options,
+      ),
+    )
+    await sdk.releaseLocalSelection({ instance_id: consumer.instance_id }, c.options)
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)
+
+test("a late installation cannot restore Default after a newer accepted off observation", async () => {
+  const c = await sample()
+  try {
+    const hold = c.source.holdNext({
+      method: "GET",
+      path: "/v1/pages/" + c.f.pages[0]!.id + "/markdown",
+    })
+    const first = sdk.serviceSync({ library: c.library.library_id }, c.options)
+    await Promise.race([
+      hold.reached,
+      first.then((value) => {
+        throw new Error(
+          "Install finished before the selected body barrier: " + JSON.stringify(value),
+        )
+      }),
+    ])
+    let second: Promise<unknown> | undefined
+    try {
+      const generation = (await sdk.readLocalView(c.options)).generation
+      for (const page of [c.source.notion.main, ...c.source.notion.skills])
+        if (page.id === c.f.pages[0]!.id)
+          property(page.properties).default = { id: "default", type: "checkbox", checkbox: false }
+      second = sdk.serviceSync({ library: c.library.library_id }, c.options)
+      const deadline = Date.now() + 10000
+      while ((await sdk.readLocalView(c.options)).generation <= generation && Date.now() < deadline)
+        await new Promise((done) => setTimeout(done, 25))
+      expect((await sdk.readLocalView(c.options)).generation).toBeGreaterThan(generation)
+      expect((await sdk.readLocalView(c.options)).entries).toHaveLength(0)
+    } finally {
+      hold.release()
+    }
+    await Promise.all([first, second])
+    const view = await sdk.readLocalView(c.options)
+    expect(view.entries).toHaveLength(0)
+    expect(await readdir(view.projection_root)).toEqual([])
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)
+
+test("a killed owner releases the OS lock and a new service reuses the same installed generation", async () => {
+  const c = await sample()
+  try {
+    await sdk.serviceSync({ library: c.library.library_id }, c.options)
+    const initial = await sdk.readLocalView(c.options)
+    const packages = await readdir(join(c.options.env.NTN_SKILLS_HOME, "packages"))
+    process.kill(c.service.pid, "SIGKILL")
+    const deadline = Date.now() + 5000
+    while (!c.service.stopped && Date.now() < deadline)
+      await new Promise((done) => setTimeout(done, 20))
+    expect(c.service.stopped).toBe(true)
+    expect((await sdk.readLocalView(c.options)).revision).toBe(initial.revision)
+    const before = c.source.requests.length
+    const next = await c.source.startConsumer(c.options.env)
+    expect(next.pid).not.toBe(c.service.pid)
+    await sdk.serviceSync({ library: c.library.library_id }, c.options)
+    expect((await sdk.readLocalView(c.options)).revision).toBe(initial.revision)
+    expect(await readdir(join(c.options.env.NTN_SKILLS_HOME, "packages"))).toEqual(packages)
+    expect(
+      c.source.requests
+        .slice(before)
+        .filter((row: { path: string }) => row.path.endsWith("/markdown")),
+    ).toEqual([])
+    expect(property(property(await sdk.serviceStatus(c.options)).totals).total_requests).toBe(
+      c.source.requests.length - before,
+    )
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)

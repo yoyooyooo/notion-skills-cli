@@ -106,6 +106,7 @@ export const testBytes = (value: string) => new TextEncoder().encode(value)
 type Row = Record<string, unknown>
 type FaultKind =
   | "skill-create"
+  | "default-context"
   | "source-create"
   | "source-properties"
   | "source-enabled"
@@ -538,10 +539,13 @@ export function currentWriteFixture(parent: string) {
                         : table === library.sources.data_source_id &&
                             "enabled" in property(input.properties)
                           ? "source-enabled"
-                          : "members" in property(input.properties) ||
-                              "requires" in property(input.properties)
-                            ? "relations"
-                            : undefined
+                          : table === library.skills.data_source_id &&
+                              "default-context" in property(input.properties)
+                            ? "default-context"
+                            : "members" in property(input.properties) ||
+                                "requires" in property(input.properties)
+                              ? "relations"
+                              : undefined
             const chosen = kind === undefined ? undefined : selectedFault(kind)
             if (chosen?.outcome === "absent") return unknown()
             if (input.properties !== undefined)

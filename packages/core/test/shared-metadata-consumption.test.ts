@@ -1,3 +1,4 @@
+import { artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Effect, type Crypto, type FileSystem, type Path } from "effect"
 import type { HttpClient } from "effect/http"
@@ -289,7 +290,7 @@ describe("scalar current metadata consumption", () => {
         const result = await f.run(readSkill(rootRef, options))
         const logicalQueries = f.queries.length
         const logicalBodies = bodies(f)
-        const snapshot = f.base.json.get("snapshots/" + result.snapshot_id + ".json")
+        const snapshot = f.base.json.get(artifactManifestKey(result.snapshot_id))
         const physical = await f.run(readSkill(skillPage, { ...options, refresh: true }))
         // The selected content is identical, but effects belong to each call.
         expect({ ...result, freshness: undefined, effects: undefined }).toEqual({
@@ -307,7 +308,7 @@ describe("scalar current metadata consumption", () => {
           remote_writes: "none",
           author_content: "unchanged",
         })
-        expect(f.base.json.get("snapshots/" + physical.snapshot_id + ".json")).toEqual(snapshot)
+        expect(f.base.json.get(artifactManifestKey(physical.snapshot_id))).toEqual(snapshot)
         expect(result.members?.map((entry) => entry.id)).toEqual([
           "skill://other-1?library=00000000-0000-4000-8000-000000000002",
         ])
@@ -714,7 +715,7 @@ describe("scalar current metadata consumption", () => {
         // inventory must then fail without reading the target or publishing a pin.
         expect(rootGets(f)).toHaveLength(1)
         expect(bodies(f)).toEqual(["/v1/pages/" + skillPage + "/markdown"])
-        expect([...f.base.json.keys()].some((key) => key.startsWith("snapshots/"))).toBe(false)
+        expect([...f.base.json.keys()].some((key) => key.startsWith("packages/"))).toBe(false)
         expect(f.base.semanticWrites()).toEqual([])
       },
     )

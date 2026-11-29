@@ -238,6 +238,7 @@ function currentPublicationProgram(root: string) {
 import {ConfigProvider,Effect,FileSystem,Layer,Schema} from ${JSON.stringify(import.meta.resolve("effect"))};
 import {HttpClient} from ${JSON.stringify(import.meta.resolve("effect/http"))};
 import {Store,StoreLive} from ${JSON.stringify(core + "store.ts")};
+import {artifactFileKey,artifactManifestKey} from ${JSON.stringify(core + "artifact-files.ts")};
 import {Notion} from ${JSON.stringify(core + "notion.ts")};
 import {SnapshotSchema,decode} from ${JSON.stringify(core + "model.ts")};
 import {openSharedSnapshot} from ${JSON.stringify(core + "shared-snapshot.ts")};
@@ -261,11 +262,11 @@ const rawApi=await fixture.run(Notion),http=await fixture.run(HttpClient.HttpCli
 const api={...rawApi,request:(path,body,options)=>Effect.flatMap(rawApi.credentialIdentity,credential=>withNotionChangeEvidence(credential,rawApi.apiOrigin??'https://api.notion.com',path,rawApi.request(path,body,options)))};
 const services=Layer.mergeAll(NodeServices.layer,Layer.succeed(Notion,api),Layer.succeed(HttpClient.HttpClient,http),StoreLive.pipe(Layer.provideMerge(NodeServices.layer)));
 Effect.runPromise(Effect.gen(function*(){
- const store=yield* Store,fs=yield* FileSystem.FileSystem,key='snapshots/'+seed.snapshot_id+'.json';
+ const store=yield* Store,fs=yield* FileSystem.FileSystem,key=artifactManifestKey(seed.snapshot_id);
  yield* recordScope(currentScope);
- for(const file of seed.files)yield* store.writeBytes('objects/'+file.sha256,fixture.objects.get('objects/'+file.sha256));
+ for(const value of [seed,renamed])for(const file of value.files)yield* store.writeBytes(artifactFileKey(value.snapshot_id,file.path),fixture.objects.get(artifactFileKey(value.snapshot_id,file.path)),{mode:file.mode==='100755'?0o555:0o444});
  const alternate={...renamed,shared_acquisition:{...renamed.shared_acquisition,library:{...currentLibrary,files:{...currentLibrary.files,property_ids:{...currentLibrary.files.property_ids,'Reading status':'extra-display-property'}}}}};
- const contenders=yield* Effect.all([seed,alternate].map(value=>store.writeJson('snapshots/'+value.snapshot_id+'.json',value).pipe(Effect.result)),{concurrency:2});
+ const contenders=yield* Effect.all([seed,alternate].map(value=>store.writeJson(artifactManifestKey(value.snapshot_id),value).pipe(Effect.result)),{concurrency:2});
  const first=yield* store.readJson(key,SnapshotSchema),physical=decode(SnapshotSchema,JSON.parse(yield* fs.readFileString(store.root+'/'+key)));
  const changed=[
   {...seed,files:seed.files.map((file,index)=>index===0?{...file,mode:'100755'}:file)},
@@ -281,12 +282,12 @@ Effect.runPromise(Effect.gen(function*(){
  const fixed=yield* Effect.forEach([seed,alternate],value=>targetSnapshot(parseTarget(fileRef(value.record.id,'',value.snapshot_id)),{offline:true}));
  const fixedBodies=yield* Effect.forEach(fixed,value=>Effect.forEach(value.files,file=>readSkill(fileRef(value.record.id,file.path,value.snapshot_id),{offline:true})));
  const fixedRecords=fixed.map((value,index)=>JSON.stringify(value.record)===JSON.stringify([seed,alternate][index].record));
- const completeReads=fixedBodies.every((files,index)=>files.every((file,n)=>file.has_more===false&&file.range.start===1&&file.range.end===file.range.total_lines&&file.content===new TextDecoder().decode(fixture.objects.get('objects/'+fixed[index].files[n].sha256))));
+ const completeReads=fixedBodies.every((files,index)=>files.every((file,n)=>file.has_more===false&&file.range.start===1&&file.range.end===file.range.total_lines&&file.content===new TextDecoder().decode(fixture.objects.get(artifactFileKey(fixed[index].snapshot_id,fixed[index].files[n].path)))));
  const fixedRequests=fixture.calls.length;
  const nativeKeys=yield* store.listKeys('cache/current-native-bodies'),observation=yield* store.readJson(nativeKeys[0],Schema.Unknown);
  const final=yield* store.readJson(key,SnapshotSchema);
- const objectMode=(yield* fs.stat(store.root+'/objects/'+seed.files[0].sha256)).mode&0o777;
- const pending=(yield* fs.readDirectory(store.root+'/snapshots')).filter(name=>name.endsWith('.pending'));
+ const objectMode=(yield* fs.stat(store.root+'/'+artifactFileKey(seed.snapshot_id,seed.files[0].path))).mode&0o777;
+ const pending=(yield* fs.readDirectory(store.root+'/packages/'+seed.snapshot_id)).filter(name=>name.endsWith('.pending'));
  yield* clearCache(undefined,{all:true});
  const stale=yield* store.writeJson(nativeKeys[0],observation).pipe(Effect.result);
  console.log(JSON.stringify({
@@ -320,7 +321,7 @@ test("real Store publication tolerates concurrent display observations and prese
       conflicts: ["STATE_CORRUPT", "STATE_CORRUPT", "STATE_CORRUPT", "STATE_CORRUPT"],
       coldBodies: 2,
       warmBodies: 0,
-      objectMode: 0o600,
+      objectMode: 0o444,
       pending: [],
       afterClear: null,
       stale: "CACHE_INVALIDATED",
@@ -340,6 +341,7 @@ import {ConfigProvider,Effect,FileSystem,Layer} from ${JSON.stringify(import.met
 import {SqlClient} from ${JSON.stringify(import.meta.resolve("effect/sql"))};
 import {HttpClient,HttpClientResponse} from ${JSON.stringify(import.meta.resolve("effect/http"))};
 import {Store,StoreLive} from ${JSON.stringify(core + "store.ts")};
+import {artifactFileKey,artifactManifestKey} from ${JSON.stringify(core + "artifact-files.ts")};
 import {Notion} from ${JSON.stringify(core + "notion.ts")};
 import {targetSnapshot} from ${JSON.stringify(core + "snapshot.ts")};
 import {sqliteState} from ${JSON.stringify(core + "sqlite-state.ts")};
@@ -358,8 +360,8 @@ Effect.runPromise(Effect.gen(function*(){
  const store=yield* Store;
  const access=${JSON.stringify(action === "directory" ? "manifest" : action === "selected" ? "target" : "all")};
  const snapshot=yield* targetSnapshot({kind:'page',selector:skillPage,...(access==='target'?{path:'assets/large.bin'}:{})},{database:library.skills.database_id,refresh:access==='manifest'},access);
- const object=yield* store.readBytes('objects/'+hash).pipe(Effect.result);
- const stats=yield* Effect.scoped(Effect.gen(function*(){const state=yield* sqliteState(store.root,yield* FileSystem.FileSystem);return yield* state.run(Effect.gen(function*(){const sql=yield* SqlClient.SqlClient;return {native_bodies:yield* sql\`SELECT count(*) AS count FROM shared_local_records WHERE key LIKE 'cache/current-native-bodies/%'\`,snapshots:yield* sql\`SELECT count(*) AS count FROM snapshots\`}}))}));
+ const object=yield* store.readBytes(artifactFileKey(snapshot.snapshot_id,'assets/large.bin')).pipe(Effect.result);
+ const stats=yield* Effect.scoped(Effect.gen(function*(){const state=yield* sqliteState(store.root,yield* FileSystem.FileSystem);return yield* state.run(Effect.gen(function*(){const sql=yield* SqlClient.SqlClient;return {native_bodies:yield* sql\`SELECT count(*) AS count FROM shared_local_records WHERE key LIKE 'cache/current-native-bodies/%'\`,packages:(yield* store.listKeys("packages")).length}}))}));
  console.log(JSON.stringify({snapshot_id:snapshot.snapshot_id,files:snapshot.files,materialization:snapshot.materialization,requests,raw_present:object._tag==='Success',raw_exact:object._tag==='Success'&&digest(object.success)===hash,writes:fixture.semanticWrites().length,stats}));
 }).pipe(Effect.provide(services),Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv())))).catch(error=>{console.error(String(error));process.exitCode=1})`
 }
@@ -377,7 +379,7 @@ test("real Store publishes a complete raw directory before bytes and a fresh Nod
       local_files_ready: false,
       loaded: false,
     })
-    expect(first.stats).toEqual({ native_bodies: [{ count: 1 }], snapshots: [{ count: 1 }] })
+    expect(first.stats).toEqual({ native_bodies: [{ count: 1 }], packages: 1 })
     expect(first.writes).toBe(0)
     const selected = await runProgram(partialSharedProgram(root, "selected"))
     expect(selected.exit, selected.stderr).toBe(0)

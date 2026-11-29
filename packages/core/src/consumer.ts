@@ -1,3 +1,5 @@
+import { isAbsolute, join } from "node:path"
+import { artifactLocal } from "./artifact-files.ts"
 import { Cause, Effect, Option, Schema } from "effect"
 import {
   ConsumeInputSchema,
@@ -17,11 +19,8 @@ import { aliasFor, entrypointFor, fail, property, SkillsError } from "./model.ts
 import { fileRef, normalizePath, pageId, parseTarget } from "./ref.ts"
 import { validateSharedRecordIdentity } from "./shared-content.ts"
 import { canonicalSharedJson } from "./shared-records.ts"
-import { sha256 } from "./store.ts"
-import {
-  retainedSnapshotIdentityInputs,
-  selectionSnapshotIdentityInput,
-} from "./snapshot-identity.ts"
+import { sha256, Store } from "./store.ts"
+import { selectionSnapshotIdentityInput } from "./snapshot-identity.ts"
 
 export * from "./consumer-model.ts"
 export {
@@ -63,6 +62,9 @@ function validateManifest(entry: ConsumeEntry, node: PreparedNode, scope: string
   const record = manifest.record
   const locator = record.locator
   if (
+    entry.local.artifact_id !== manifest.snapshot_id ||
+    !isAbsolute(entry.local.directory) ||
+    entry.local.entry_path !== join(entry.local.directory, manifest.entrypoint) ||
     entry.id !== node.id ||
     record.id !== node.id ||
     record.enabled === false ||
@@ -258,10 +260,7 @@ export function decodeConsumeResult(value: unknown, expected?: ConsumeInput) {
       })
       const manifest = entry.manifest
       const identity = node.id
-      const snapshotInputs =
-        node.freshness?.policy === "pinned" && node.source === "local_snapshot"
-          ? retainedSnapshotIdentityInputs(manifest)
-          : [selectionSnapshotIdentityInput(manifest)]
+      const snapshotInputs = [selectionSnapshotIdentityInput(manifest)]
       if (
         identity === undefined ||
         !(yield* Effect.forEach(snapshotInputs, sha256)).some(
@@ -298,7 +297,7 @@ export function decodeConsumeInput(inputValue: unknown): ConsumeInput {
   try {
     input = Schema.decodeUnknownSync(ConsumeInputSchema, { onExcessProperty: "error" })(inputValue)
   } catch {
-    throw fail("INVALID_ARGUMENT", "Consume input must match contract version 1.")
+    throw fail("INVALID_ARGUMENT", "Consume input must match contract version 2.")
   }
   if (
     (input.requestedFiles?.length ?? 0) > 0 ||
@@ -325,7 +324,7 @@ function consumeReady(
       catch: (error) =>
         error instanceof SkillsError
           ? error
-          : fail("INVALID_ARGUMENT", "Consume input must match contract version 1."),
+          : fail("INVALID_ARGUMENT", "Consume input must match contract version 2."),
     })
     const { preparation, snapshots } = yield* prepareGraphWithSnapshots(
       {
@@ -338,6 +337,7 @@ function consumeReady(
       options,
     )
     const entries: ConsumeEntry[] = []
+    const store = yield* Store
     for (const node of preparation.nodes) {
       if (node.state !== "prepared") continue
       const snapshot = snapshots.get(node.id)
@@ -356,6 +356,7 @@ function consumeReady(
       const materialized = snapshot.materialization
       entries.push({
         id: node.id,
+        local: artifactLocal(store.root, snapshot),
         manifest,
         manifest_sha256: yield* sha256(canonicalSharedJson(manifest)),
         source_body: {

@@ -51,7 +51,6 @@ const initializeCurrentSchema = Effect.gen(function* () {
       for (const statement of [
         `CREATE TABLE state_format (version INTEGER NOT NULL CHECK(version=1));`,
         `INSERT INTO state_format VALUES (1);`,
-        `CREATE TABLE snapshots (id TEXT PRIMARY KEY, scope TEXT NOT NULL, record_identity TEXT NOT NULL, locator TEXT NOT NULL, version_id TEXT NOT NULL, manifest TEXT NOT NULL);`,
         `CREATE TABLE cache_fences (scope TEXT NOT NULL, identity TEXT NOT NULL, generation INTEGER NOT NULL CHECK(generation>=0), retired_through INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(scope,identity));`,
         currentFactsTable,
         `CREATE TABLE observations (id TEXT PRIMARY KEY, scope TEXT NOT NULL, record_identity TEXT NOT NULL, generation INTEGER NOT NULL, validated_at REAL NOT NULL, snapshot_id TEXT, payload TEXT NOT NULL);`,
@@ -360,8 +359,8 @@ export function sqliteState(
           "sqlite-migration.json",
         ]) {
           if (!(yield* fs.exists(`${root}/${entry}`))) continue
-          // A first-run peer may have published the current database and its
-          // snapshots since the initial absence check. Verify that winner below.
+          // A first-run peer may have published the current database since the
+          // initial absence check. Verify that winner below.
           if (yield* fs.exists(filename)) return false
           return yield* Effect.fail(
             fail(
@@ -370,7 +369,7 @@ export function sqliteState(
             ),
           )
         }
-        return true
+        return !(yield* fs.exists(filename))
       })
       if (initialize) {
         yield* fs.makeDirectory(root, { recursive: true, mode: 0o700 })
@@ -669,10 +668,7 @@ export function sqliteState(
           } else if (sharedCategory !== undefined) {
             rows =
               yield* sql`SELECT payload FROM shared_local_records WHERE key=${key} AND category=${sharedCategory} AND retired=0`
-          } else if (parts[0] === "snapshots")
-            rows =
-              yield* sql`SELECT manifest AS payload FROM snapshots WHERE id=${parts[1]!.replace(/\.json$/, "")}`
-          else if (parts[0] === "cache-generations")
+          } else if (parts[0] === "cache-generations")
             rows =
               yield* sql`SELECT json_object('generation',generation,'retired_through',retired_through) AS payload FROM cache_fences WHERE scope=${parts[1]} AND identity=${identityFromSegment(parts[2]!.replace(/\.json$/, ""))}`
           else if (parts[0] === "cache" && parts[1] === "latest")
@@ -1272,11 +1268,7 @@ export function sqliteState(
                   const now = yield* Clock.currentTimeMillis
                   yield* sql`INSERT INTO cache_admissions(key,admitted_at) VALUES(${key},${now}) ON CONFLICT(key) DO NOTHING`
                 }
-              } else if (parts[0] === "snapshots" && value === undefined) {
-                yield* sql`DELETE FROM snapshots WHERE id=${parts[1]!.replace(/\.json$/, "")}`
-              } else if (parts[0] === "snapshots")
-                yield* sql`INSERT INTO snapshots(id,scope,record_identity,locator,version_id,manifest) VALUES(${v.snapshot_id},${v.scope},${property(v.record).id},${json(property(v.record).locator)},${v.version_id},${json(value)}) ON CONFLICT(id) DO NOTHING`
-              else if (parts[0] === "cache-generations")
+              } else if (parts[0] === "cache-generations")
                 yield* sql`INSERT INTO cache_fences(scope,identity,generation,retired_through) VALUES(${parts[1]},${identityFromSegment(parts[2]!.replace(/\.json$/, ""))},${v.generation},${v.retired_through ?? 0}) ON CONFLICT(scope,identity) DO UPDATE SET generation=MAX(generation,excluded.generation),retired_through=MAX(retired_through,excluded.retired_through)`
               else if (parts[0] === "cache" && parts[1] === "identities")
                 yield* sql`INSERT INTO identities(id,scope) VALUES(${parts[2]!.replace(/\.json$/, "")},${v.scope}) ON CONFLICT(id) DO UPDATE SET scope=excluded.scope`
@@ -1363,8 +1355,7 @@ export function sqliteState(
             Request: Schema.Void,
             Result: Schema.Struct({ key: Schema.String }),
             execute: () => sql`
-      SELECT 'snapshots/'||id||'.json' AS key FROM snapshots UNION ALL
-      SELECT id FROM observations UNION ALL SELECT 'cache/catalogs/'||scope||'/'||selection||'.json' FROM catalogs UNION ALL
+      SELECT id AS key FROM observations UNION ALL SELECT 'cache/catalogs/'||scope||'/'||selection||'.json' FROM catalogs UNION ALL
       SELECT 'cache/views/'||scope||'/'||selection||'.json' FROM view_observations UNION ALL
       SELECT 'cache/identities/'||id||'.json' FROM identities UNION ALL
       SELECT key FROM shared_local_records WHERE retired=0 UNION ALL
@@ -1616,7 +1607,7 @@ export function sqliteState(
           const sqlite = yield* SqliteClient.SqliteClient
           yield* fs.makeDirectory(destination, { recursive: false, mode: 0o700 })
           yield* sqlite.backup(`${destination}/state.sqlite`)
-          for (const folder of ["objects", "snapshots", "uploads"])
+          for (const folder of ["packages", "uploads"])
             if (yield* fs.exists(`${root}/${folder}`))
               yield* fs.copy(`${root}/${folder}`, `${destination}/${folder}`)
           return { directory: destination, database: `${destination}/state.sqlite` }

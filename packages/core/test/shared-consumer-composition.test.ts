@@ -54,14 +54,14 @@ test("a mixed current tree lists every File and downloads only selected Source b
   expect(selected.snapshot_id).toBe(directory.snapshot_id)
   expect(f.bytes(selected, "assets/a.bin")).toEqual(binary)
   expect(f.requests).toHaveLength(1)
-  expect(f.objects.has(`objects/${digest(large)}`)).toBe(false)
+  expect(f.objects.has(`acquisition/blobs/${digest(large)}`)).toBe(false)
   f.clearCalls()
   const all = await f.target({}, "all")
   expect(all.snapshot_id).toBe(directory.snapshot_id)
   expect(f.bytes(all, "assets/b.bin")).toEqual(large)
   expect(all.files.find((file) => file.path === "assets/b.bin")?.mode).toBe("100755")
   expect(f.requests).toHaveLength(2)
-  expect(f.objects.has(`objects/${digest(unbound)}`)).toBe(false)
+  expect(f.objects.has(`acquisition/blobs/${digest(unbound)}`)).toBe(false)
   expect(f.bodyCalls()).toHaveLength(0)
   expect(f.semanticWrites()).toHaveLength(0)
 })
@@ -80,9 +80,9 @@ test("a partial provider response cannot publish a complete current snapshot or 
   await expect(f.target()).rejects.toMatchObject({ code: "FIXED_RESOURCE_SIZE_MISMATCH" })
   expect(f.requests).toHaveLength(1)
   expect(f.semanticWrites()).toHaveLength(0)
-  expect([...f.json.keys()].some((key) => key.startsWith("snapshots/"))).toBe(false)
+  expect([...f.json.keys()].some((key) => key.startsWith("packages/"))).toBe(false)
   expect(f.source).toEqual(source)
-  expect(f.objects.has(`objects/${digest(binary)}`)).toBe(false)
+  expect(f.objects.has(`acquisition/blobs/${digest(binary)}`)).toBe(false)
 })
 
 test("selected Source references validate against the complete explicit native and Source directory", async () => {
@@ -115,7 +115,7 @@ test("selected Source references validate against the complete explicit native a
       kind: "link",
     })),
   )
-  expect([...f.json.keys()].some((key) => key.startsWith("snapshots/"))).toBe(false)
+  expect([...f.json.keys()].some((key) => key.startsWith("packages/"))).toBe(false)
   expect(f.semanticWrites()).toHaveLength(0)
   const valid = bytes("[Native guide](../../references/guide.md)\n")
   await f.select([{ path: "README.md", bytes: valid, mode: "100644" }])
@@ -146,14 +146,14 @@ test("an explicit current path move cannot silently break an authored reference 
   f.bind("scripts/tool.ts", "tool.ts")
   f.native("SKILL.md", "[Required script](scripts/tool.ts)\n")
   const first = await f.target()
-  const snapshots = [...f.json.entries()].filter(([key]) => key.startsWith("snapshots/"))
+  const snapshots = [...f.json.entries()].filter(([key]) => key.startsWith("packages/"))
   f.contribute([contribution({ "tool.ts": "scripts/renamed.ts" })])
   f.clearCalls()
   f.requests.length = 0
   await expect(f.target({ refresh: true })).rejects.toMatchObject({
     code: "SHARED_REFERENCE_BROKEN",
   })
-  expect([...f.json.entries()].filter(([key]) => key.startsWith("snapshots/"))).toEqual(snapshots)
+  expect([...f.json.entries()].filter(([key]) => key.startsWith("packages/"))).toEqual(snapshots)
   expect(f.semanticWrites()).toHaveLength(0)
   f.clearCalls()
   const selected = await f.run(
@@ -173,7 +173,7 @@ test("an explicit native takeover and contribution exclusions do not acquire exc
   f.contribute([contribution({}, ["SKILL.md", "unselected.bin"])])
   f.bind("SKILL.md")
   f.native("SKILL.md", "# Explicit native replacement\n")
-  f.objects.set(`objects/${digest(unused)}`, bytes("damaged unselected source cache"))
+  f.objects.set(`acquisition/blobs/${digest(unused)}`, bytes("damaged unselected source cache"))
   f.clearCalls()
   const snapshot = await f.target()
   expect(snapshot.files.map((file) => file.path)).toEqual(["SKILL.md"])

@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { decode, property, SnapshotSchema } from "../src/model.ts"
@@ -78,7 +79,6 @@ describe("standard targetSnapshot shared-library integration", () => {
     const first = await f.target(parseTarget(skillPage), options)
     const bytes = encode("[Unbound resource](./missing.md)\n")
     const hash = digest(bytes)
-    f.objects.set(`objects/${hash}`, bytes)
     const files = [
       ...first.files,
       { path: "mounted/README.md", bytes: bytes.byteLength, sha256: hash },
@@ -92,7 +92,8 @@ describe("standard targetSnapshot shared-library integration", () => {
       version_id: version,
       snapshot_id: snapshotId,
     })
-    f.json.set(`snapshots/${snapshotId}.json`, historical)
+    f.objects.set(artifactFileKey(snapshotId, "mounted/README.md"), bytes)
+    f.json.set(artifactManifestKey(snapshotId), historical)
     for (const entry of latestEntries(f)) {
       entry.snapshot_id = snapshotId
       entry.version_id = version
@@ -111,21 +112,21 @@ describe("standard targetSnapshot shared-library integration", () => {
     }
     expect(f.calls).toHaveLength(0)
     expect(latestEntries(f)).toEqual(observations)
-    expect(f.json.get(`snapshots/${snapshotId}.json`)).toEqual(retained)
+    expect(f.json.get(artifactManifestKey(snapshotId))).toEqual(retained)
     const pinned = await f.run(
       targetSnapshot(parseTarget(fileRef(stableId, "SKILL.md", snapshotId)), {
         offline: true,
       }).pipe(Effect.result),
     )
     expect(pinned._tag === "Failure" && pinned.failure.code).toBe("STATE_CORRUPT")
-    expect(f.objects.get(`objects/${hash}`)).toEqual(bytes)
+    expect(f.objects.get(artifactFileKey(snapshotId, "mounted/README.md"))).toEqual(bytes)
     expect(f.calls).toHaveLength(0)
     const selected = await f.target(parseTarget(stableRef), options)
     expect(selected.snapshot_id).toBe(first.snapshot_id)
     expect(selected.files).toEqual(first.files)
     expect(f.calls.length).toBeGreaterThan(0)
     expect(f.semanticWrites()).toHaveLength(0)
-    expect(f.json.get(`snapshots/${snapshotId}.json`)).toEqual(retained)
+    expect(f.json.get(artifactManifestKey(snapshotId))).toEqual(retained)
   })
 
   test("cold page ID then page ID and stable reference TTL hits use one shared identity and zero requests", async () => {
@@ -194,7 +195,7 @@ describe("standard targetSnapshot shared-library integration", () => {
   test("full-body deadline defeats a fresh metadata TTL without mutating the previous snapshot", async () => {
     const f = currentSnapshotFixture()
     const first = await f.target(parseTarget(skillPage), options)
-    const saved = structuredClone(f.json.get(`snapshots/${first.snapshot_id}.json`))
+    const saved = structuredClone(f.json.get(artifactManifestKey(first.snapshot_id)))
     for (const entry of latestEntries(f)) {
       entry.validated_at = Date.now()
       entry.shared_body_valid_until = Date.now() - 1
@@ -214,19 +215,19 @@ describe("standard targetSnapshot shared-library integration", () => {
     const current = await f.target(parseTarget(stableRef), options)
     expect(f.bodyCalls().length).toBe(3)
     expect(current.snapshot_id).not.toBe(first.snapshot_id)
-    expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toEqual(saved)
+    expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(saved)
   })
 
   test("full-body revalidation of unchanged bytes renews only observation state, preserving snapshot bytes", async () => {
     const f = currentSnapshotFixture()
     const first = await f.target(parseTarget(skillPage), options)
-    const saved = structuredClone(f.json.get(`snapshots/${first.snapshot_id}.json`))
+    const saved = structuredClone(f.json.get(artifactManifestKey(first.snapshot_id)))
     f.clearCalls()
     const refreshed = await f.target(parseTarget(stableRef), { ...options, refresh: true })
     expect(f.bodyCalls().length).toBe(3)
     expect(f.semanticWrites().length).toBe(0)
     expect(refreshed.snapshot_id).toBe(first.snapshot_id)
-    expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toEqual(saved)
+    expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(saved)
     expect(latestEntries(f)).toHaveLength(2)
   })
 
@@ -249,7 +250,7 @@ describe("standard targetSnapshot shared-library integration", () => {
   test("an observed pending writer blocks current reads without reader reconciliation or losing selected bytes", async () => {
     const f = currentSnapshotFixture()
     const first = await f.target(parseTarget(skillPage), options)
-    const original = structuredClone(f.json.get(`snapshots/${first.snapshot_id}.json`))
+    const original = structuredClone(f.json.get(artifactManifestKey(first.snapshot_id)))
     f.main.properties["Current State"] = {
       id: "state",
       type: "select",
@@ -264,7 +265,7 @@ describe("standard targetSnapshot shared-library integration", () => {
     expect(f.bodyCalls()).toHaveLength(0)
     expect(f.semanticWrites()).toHaveLength(0)
     expect([...f.json.keys()].filter((key) => key.startsWith("operations/"))).toEqual([])
-    expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toEqual(original)
+    expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(original)
     f.clearCalls()
     const selected = await f.target(parseTarget(fileRef(stableId, "SKILL.md", first.snapshot_id)), {
       offline: true,

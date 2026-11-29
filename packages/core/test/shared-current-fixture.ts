@@ -1,4 +1,5 @@
 import { librarySchemaResponse } from "./library-schema-fixture.ts"
+import { artifactFileKey } from "../src/artifact-files.ts"
 import { createHash } from "node:crypto"
 import { Crypto, Effect, FileSystem, Layer, Path } from "effect"
 import { HttpClient } from "effect/http"
@@ -18,7 +19,7 @@ import { sourceDefinitionLayout } from "../src/shared-sources-model.ts"
 import { openSharedSnapshot, type OpenSharedSnapshotInput } from "../src/shared-snapshot.ts"
 import { targetSnapshot } from "../src/snapshot.ts"
 import { createRequestMetrics } from "../src/request-metrics.ts"
-import { Store } from "../src/store.ts"
+import { Store, comparableSnapshotContent } from "../src/store.ts"
 
 export const currentId = (n: number) =>
   `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`
@@ -175,12 +176,12 @@ export function currentSnapshotFixture(
       Effect.try({
         try: () => {
           if (
-            key.startsWith("snapshots/") &&
+            key.startsWith("packages/") &&
             json.has(key) &&
-            canonicalSharedJson(json.get(key)) !== canonicalSharedJson(value)
+            comparableSnapshotContent(json.get(key)) !== comparableSnapshotContent(value)
           )
             throw fail("IMMUTABLE_CONFLICT", "A selected local artifact was overwritten.")
-          json.set(key, structuredClone(value))
+          if (!key.startsWith("packages/") || !json.has(key)) json.set(key, structuredClone(value))
         },
         catch: (error) =>
           error instanceof SkillsError ? error : fail("FIXTURE_ERROR", "Local write failed."),
@@ -449,7 +450,10 @@ export function currentSnapshotFixture(
       ),
     selectedBytes: (snapshot: Snapshot, path: string) => {
       const file = snapshot.files.find((file) => file.path === path)
-      const value = file === undefined ? undefined : objects.get(`objects/${file.sha256}`)
+      const value =
+        file === undefined
+          ? undefined
+          : objects.get(artifactFileKey(snapshot.snapshot_id, file.path))
       if (value === undefined) throw new Error("No materialized selected file.")
       return value
     },

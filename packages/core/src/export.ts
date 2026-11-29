@@ -1,3 +1,4 @@
+import { artifactFileKey } from "./artifact-files.ts"
 import { Effect, FileSystem, Path } from "effect"
 import type { ReadPolicyOptions } from "./cache.ts"
 import type { ImportFile } from "./import.ts"
@@ -21,7 +22,7 @@ export function snapshotPortable(snapshot: Snapshot) {
     const store = yield* Store
     const files: ImportFile[] = []
     for (const file of snapshot.files) {
-      const bytes = yield* store.readBytes(`objects/${file.sha256}`)
+      const bytes = yield* store.readBytes(artifactFileKey(snapshot.snapshot_id, file.path))
       if (bytes.length !== file.bytes || (yield* sha256(bytes)) !== file.sha256)
         return yield* Effect.fail(
           fail("STATE_CORRUPT", "Export file failed its checksum.", { path: file.path }),

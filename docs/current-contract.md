@@ -447,10 +447,12 @@ The SDK requires a fixed canonical containing File ref and returns identity befo
 the host selects the target's own snapshot. Pi preserves an already selected target
 pin. Resolution does not activate instructions, expand Requires or write relationships.
 
-The public SDK is version 2. Hosts must require this exact SDK contract before
-using current consumption. Source management methods and the public `readOnly`
-input are removed; all consumption is already read only. Consumer and resource
-result formats remain version 1. SDK v1 is not an alternate current reader.
+The public SDK requires `SDK_VERSION=4`, consumer contract 2 and resource-read
+contract 2. Each prepared entry names its real CLI-owned artifact directory and
+entry path. Online consumption has one independent user-service owner; SDK import
+starts no daemon, timer or remote observer. Pure installed consumption and local
+reference handoff work without that service. Source management remains separate.
+See [local distribution](local-distribution.md) and [the SDK contract](protocol.md#sdk-4).
 
 A task selection may retain its exact directory and bytes in local cache for
 consistent delivery. If that local selection or required content has gone, return
@@ -483,10 +485,12 @@ can therefore select a new snapshot without changing content `version_id` or
 file hashes. Repeated identical selections reuse their ID. Previously selected
 metadata and bytes remain bound to their original local manifest; a later
 directory observation cannot replace them or invalidate an intermediate session.
-Existing materialized fixed references retain their exact bytes and authorization
-scope. Their former ID formula is recognized only for retained local manifests;
-current acquisition produces record-bound selections. This adds no remote history
-reader or permanent recovery service and uses the existing local retention rules.
+Materialized fixed references retain exact bytes and authorization scope in the
+one artifact Store. Production accepts only the current record-bound identity
+formula. Any required conversion is a one-time cutover action, not a retained
+reader. Candidate reservations expire; accepted pins remain protected while the
+instance is live or its state is unknown, followed by bounded recovery after
+confirmed exit. Missing retained bytes require explicit reselection.
 
 Source manifests and Contributions define the complete consumption directory.
 Source reading rows and generated bodies are not required for list/read/use/export
@@ -515,9 +519,12 @@ selected bytes and modes. Missing paths, unsafe paths, collisions and cancellati
 are reported accurately. Export/edit/import replaces current selected content
 through the same management writer. There is no separate backup/version subsystem.
 
-Pi is the first daily host. Its Notion consumption uses the current paired SDK for
-discovery, consume and resource reads; no custom-command or CLI full-export fallback
-remains. The CLI remains available for explicit management and diagnostics.
+Pi is the first daily host. Its managed Default directory comes only from the
+local V index; its actual native registry, commands, completion and file reads use
+the corresponding installed paths. The next independent input can adopt a new V,
+while active continuations and accepted bindings remain fixed. Explicit remote
+discovery and consumption go through the paired SDK and independent service.
+The CLI remains available for management and diagnostics.
 OMP/Tern adaptation and host acceptance are deferred. Their local Skill content
 still belongs in the Pro migration inventory.
 
@@ -536,7 +543,8 @@ match. A valid cache hit performs no HTTP request and retains the original
 `validated_at`; reading it does not extend its TTL. Local scope selection only
 identifies a cache candidate. Each node still checks freshness, complete selected
 bytes and known exact denials. Explicit refresh, expired observations, missing
-bytes or an unknown credential scope use normal online admission. A known denial
+bytes or an unknown credential scope require explicit online admission through the
+service. Pure local APIs never start it or fall back remotely. A known denial
 continues to block the corresponding selection, including fixed cached reads.
 
 The implementation proceeds on `next` without compatibility readers, dual writers,
@@ -593,7 +601,7 @@ check for actual unsupported Notion export nodes; it is not a historical operati
 gate. Acquisition v5 checks current ownership and locators before obtaining missing
 selected resource or Source bytes. Old cached selections require reselection.
 
-The Promise SDK exposes only `SDK_VERSION=3`. Ordinary consumption always rejects
+The Promise SDK exposes only `SDK_VERSION=4`. Ordinary consumption always rejects
 remote writes; the old `readOnly` option is rejected before a runtime starts.
 Broker requires the matching SDK and package manifest. It does not load an older
 SDK or use a CLI consumer fallback. Local ZIP exports follow the portable tree's
@@ -845,7 +853,7 @@ An actual explicit Pi `$` selection can request separate management for one
 registered Git member and its required closure. Read-only discovery returns typed
 candidates without fake physical locators. The fixed manager revalidates identity,
 registration, accepted commit and Requires authorization before preparing current
-consumption facts. Ordinary list/read/use/files and prefetch remain zero-write.
+consumption facts. Ordinary list/read/use/files and Default installation remain zero-write.
 
 Preparation preserves the existing materialized set and exact legacy identities.
 A same-commit manifest extension rebinds every materialized owner to the new plan

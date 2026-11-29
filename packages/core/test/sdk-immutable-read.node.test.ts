@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { createHash } from "node:crypto"
 import { spawn, spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readFile, realpath, rename, writeFile } from "node:fs/promises"
@@ -14,6 +15,7 @@ import {
   readSkill,
   listSkill,
   readResources,
+  serviceStatus,
   SkillsError,
 } from "../../cli/src/sdk.ts"
 import { nodeRuntime } from "../../cli/src/runtime.ts"
@@ -38,7 +40,7 @@ const raw = new TextEncoder().encode("#!/bin/sh\nprintf 'immutable bytes only\\n
 const hash = createHash("sha256").update(raw).digest("hex")
 const recordsPath = `/v1/data_sources/${library.records.data_source_id}/query`
 
-test("public consume binds each complete SDK env to its actual Git executable", async () => {
+test("public consumption uses each independent service startup environment for its actual Git executable", async () => {
   const root = await mkdtemp(join(await realpath(tmpdir()), "sdk-public-git-env-"))
   const sdk = join(root, "sdk.mjs")
   // Build only this test-owned SDK; shared dist and installed packages stay untouched.
@@ -133,6 +135,20 @@ process.exit(args.includes('fetch')?17:0);\n`,
         },
       },
     }))
+    const parentEnvironment = {
+      ...cases[0]!.options.env,
+      PATH: join(root, "parent", "bin"),
+      TMPDIR: root,
+      NTN_SDK_TEST_VALUE: "inherited",
+      NTN_SKILLS_HOME: join(root, "parent", "state"),
+      NTN_SKILLS_CONFIG_HOME: join(root, "parent", "config"),
+      NTN_SKILLS_CACHE_HOME: join(root, "parent", "cache"),
+      NTN_SKILLS_SCHEDULER_ROOT: join(root, "parent", "scheduler"),
+    }
+    await Promise.all([
+      ...cases.map((item) => service.startConsumer(item.options.env)),
+      service.startConsumer(parentEnvironment),
+    ])
     await writeFile(
       join(root, "input.json"),
       JSON.stringify({ sdk, cases, ledger, target: skillPage }),
@@ -142,9 +158,9 @@ process.exit(args.includes('fetch')?17:0);\n`,
       runner,
       `import {readFile,writeFile} from 'node:fs/promises';import {pathToFileURL} from 'node:url';
 const input=JSON.parse(await readFile(process.argv[2],'utf8'));const sdk=await import(pathToFileURL(input.sdk));
-const rows=await Promise.all(input.cases.map(async c=>({name:c.name,result:await sdk.consume({version:1,purpose:'use',targets:[input.target]}, {...c.options,signal:AbortSignal.timeout(10000)})})));
+const rows=await Promise.all(input.cases.map(async c=>({name:c.name,result:await sdk.consume({version:2,purpose:'use',targets:[input.target]}, {...c.options,signal:AbortSignal.timeout(10000)})})));
 const explicitCalls=(await readFile(input.ledger,'utf8')).trim().split('\\n').length;
-const inherited=await sdk.consume({version:1,purpose:'use',targets:[input.target]}, {library:input.cases[0].options.library,cwd:input.cases[0].options.cwd,signal:AbortSignal.timeout(10000)});
+const inherited=await sdk.consume({version:2,purpose:'use',targets:[input.target]}, {library:input.cases[0].options.library,cwd:input.cases[0].options.cwd,signal:AbortSignal.timeout(10000)});
 await writeFile(process.argv[3],JSON.stringify({rows,explicitCalls,inherited}));\n`,
     )
     const child = spawn(
@@ -152,16 +168,7 @@ await writeFile(process.argv[3],JSON.stringify({rows,explicitCalls,inherited}));
       [runner, join(root, "input.json"), join(root, "result.json")],
       {
         cwd: root,
-        env: {
-          ...cases[0]!.options.env,
-          PATH: join(root, "parent", "bin"),
-          TMPDIR: root,
-          NTN_SDK_TEST_VALUE: "inherited",
-          NTN_SKILLS_HOME: join(root, "parent", "state"),
-          NTN_SKILLS_CONFIG_HOME: join(root, "parent", "config"),
-          NTN_SKILLS_CACHE_HOME: join(root, "parent", "cache"),
-          NTN_SKILLS_SCHEDULER_ROOT: join(root, "parent", "scheduler"),
-        },
+        env: parentEnvironment,
         stdio: ["ignore", "pipe", "pipe"],
       },
     )
@@ -285,6 +292,7 @@ async function setup(
   fixtureOptions: {
     emptyFirstRecordsPage?: boolean
     currentSource?: Record<string, unknown>
+    preparationConcurrency?: number
   } = {},
 ) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "sdk-immutable-read-"))
@@ -293,7 +301,8 @@ async function setup(
     join(root, "requests.jsonl"),
     { emptyFirstRecordsPage: fixtureOptions.emptyFirstRecordsPage },
   )
-  const other = (name: string) => bootstrap(source, root, name)
+  const other = (name: string) =>
+    bootstrap(source, root, name, fixtureOptions.preparationConcurrency)
   try {
     const first = await other("first")
     await idle(source)
@@ -322,9 +331,31 @@ function sdkOptions(source: Source, root: string, name: string) {
   return { env, library: library.library_id, metrics: true }
 }
 
-async function bootstrap(source: Source, root: string, name: string) {
+async function restartConsumer(source: Source, environment: ReturnType<typeof sdkOptions>["env"]) {
+  await (await source.startConsumer(environment)).close()
+  return source.startConsumer(environment)
+}
+
+async function bootstrap(
+  source: Source,
+  root: string,
+  name: string,
+  preparationConcurrency?: number,
+) {
   const options = sdkOptions(source, root, name)
   const { env } = options
+  if (preparationConcurrency !== undefined) {
+    await mkdir(env.NTN_SKILLS_CONFIG_HOME, { recursive: true })
+    await writeFile(
+      join(env.NTN_SKILLS_CONFIG_HOME, "consumer-service.json"),
+      JSON.stringify({
+        version: 1,
+        libraries: [],
+        preparation_concurrency: preparationConcurrency,
+      }),
+    )
+  }
+  await source.startConsumer(env)
   const main = await readSkill(skillPage, options)
   const directoryRef = new URL(main.ref)
   directoryRef.pathname = "/"
@@ -333,14 +364,16 @@ async function bootstrap(source: Source, root: string, name: string) {
   const selected = listing.files.find((file) => file.path === "scripts/read-only.sh")
   expect(selected?.sha256).toBe(hash)
   if (selected === undefined) throw new Error("The public inventory lost its exact resource")
-  await expect(readFile(join(env.NTN_SKILLS_HOME, "objects", hash))).rejects.toMatchObject({
+  await expect(
+    readFile(join(env.NTN_SKILLS_HOME, artifactFileKey(main.snapshot_id, "scripts/read-only.sh"))),
+  ).rejects.toMatchObject({
     code: "ENOENT",
   })
   return {
     options,
     snapshotId: main.snapshot_id,
     input: {
-      version: 1 as const,
+      version: 2 as const,
       refs: [selected.ref],
       budget: { maxFiles: 1, maxBytes: 1024, timeBudgetMs: 30000 },
     },
@@ -382,6 +415,12 @@ function ready(result: Awaited<ReturnType<typeof readResources>>) {
 test("public SDK rebuilt selections give scalar and batch lazy resources new fixed refs while old refs retain their owner", async () => {
   await setup(async ({ source, input, options, other }) => {
     const batchStore = await other("rebuilt-batch")
+    expect(await readResources(input, { ...options, offline: true })).toMatchObject({
+      status: "failed",
+      error: { code: "SNAPSHOT_MISSING" },
+    })
+    ready(await readResources(input, options))
+    ready(await readResources(batchStore.input, batchStore.options))
     await idle(source)
     const rebuilt = currentId(900)
     source.notion.main = { ...structuredClone(source.notion.main), id: rebuilt }
@@ -408,7 +447,12 @@ test("public SDK rebuilt selections give scalar and batch lazy resources new fix
       const selected = listing.files.find((file) => file.path === "scripts/read-only.sh")!
       expect(selected.ref).not.toBe(context.input.refs[0])
       await expect(
-        readFile(join(context.options.env.NTN_SKILLS_HOME, "objects", hash)),
+        readFile(
+          join(
+            context.options.env.NTN_SKILLS_HOME,
+            artifactFileKey(current.snapshot_id, "scripts/read-only.sh"),
+          ),
+        ),
       ).rejects.toMatchObject({ code: "ENOENT" })
       if (mode === "scalar") {
         const result = await readSkill(selected.ref, context.options)
@@ -445,7 +489,7 @@ test("public SDK rebuilt selections give scalar and batch lazy resources new fix
   })
 })
 
-test("public SDK preserves fixed-object failure details without replacing the pin or blocking independent resources", async () => {
+test("public SDK retains fixed failure details and rejects handoff until the exact artifact entry is restored", async () => {
   await setup(async ({ source, input, options }) => {
     const directory = new URL(input.refs[0]!)
     directory.pathname = "/"
@@ -470,7 +514,10 @@ test("public SDK preserves fixed-object failure details without replacing the pi
       },
     })
     expect(await decodeResourceReadResult(offline, input)).toEqual(offline)
-    const object = join(options.env.NTN_SKILLS_HOME, "objects", main.sha256)
+    const object = join(
+      options.env.NTN_SKILLS_HOME,
+      artifactFileKey(selected.snapshot_id, main.path),
+    )
     await rename(object, `${object}.retained-by-test`)
     source.notion.bodies[skillPage] =
       "The newer current body must not replace this fixed selection."
@@ -488,12 +535,17 @@ test("public SDK preserves fixed-object failure details without replacing the pi
       code: "SNAPSHOT_MISSING",
       details,
     })
-    const prepared = await consume({ version: 1, targets: [main.ref], purpose: "inspect" }, options)
+    const prepared = await consume({ version: 2, targets: [main.ref], purpose: "inspect" }, options)
     expect(prepared).toMatchObject({
       status: "failed",
       error: { code: "SNAPSHOT_MISSING", details },
     })
     expect(await decodeConsumeResult(prepared)).toEqual(prepared)
+    expect(await readResources(input, options)).toMatchObject({
+      status: "failed",
+      error: { code: "SNAPSHOT_MISSING" },
+    })
+    await rename(`${object}.retained-by-test`, object)
     ready(await readResources(input, options))
     await idle(source)
     expect(
@@ -525,17 +577,20 @@ test("public SDK binds complete pins to the selected credential across rejection
       ...options,
       env: { ...options.env, NOTION_API_TOKEN: "other-controlled-credential" },
     }
-    const fixedRefused = async (selected: typeof options, code: string) => {
+    const fixedRefused = async (selected: typeof options, code: string, onlineCode = code) => {
       const before = source.requests.length
       for (const offline of [false, true]) {
         const selectedOptions = { ...selected, offline }
+        const expectedCode = offline ? code : onlineCode
         for (const ref of [main.ref, input.refs[0]!])
-          await expect(readSkill(ref, selectedOptions)).rejects.toMatchObject({ code })
+          await expect(readSkill(ref, selectedOptions)).rejects.toMatchObject({
+            code: expectedCode,
+          })
         await expect(listSkill(directory.toString(), selectedOptions)).rejects.toMatchObject({
-          code,
+          code: expectedCode,
         })
         const batch = await readResources(input, selectedOptions)
-        expect(batch).toMatchObject({ status: "failed", error: { code } })
+        expect(batch).toMatchObject({ status: "failed", error: { code: expectedCode } })
         expect("files" in batch).toBe(false)
         expect(await decodeResourceReadResult(batch, input)).toEqual(batch)
       }
@@ -544,7 +599,7 @@ test("public SDK binds complete pins to the selected credential across rejection
     const prepare = (selected: typeof options, purpose: "inspect" | "use", offline = true) =>
       consume(
         {
-          version: 1,
+          version: 2,
           targets: [main.ref],
           purpose,
           freshness: { policy: offline ? "offline" : "default" },
@@ -553,12 +608,14 @@ test("public SDK binds complete pins to the selected credential across rejection
       )
 
     // The complete native body and resource already exist in this real Store.
-    // Each SDK invocation opens its own scoped runtime for the selected env.
-    await fixedRefused(other, "CACHE_SCOPE_UNAVAILABLE")
+    // Online calls are bound to the independent service credential; offline reads use the selected local scope.
+    await fixedRefused(other, "CACHE_SCOPE_UNAVAILABLE", "SERVICE_SCOPE_MISMATCH")
     await fixedRefused(
       { ...options, env: { ...options.env, NOTION_API_BASE_URL: "http://127.0.0.1:1" } },
       "CACHE_SCOPE_UNAVAILABLE",
+      "SERVICE_SCOPE_MISMATCH",
     )
+    await restartConsumer(source, other.env)
     source.setPhase("credential-b-denied", { denyAuthentication: true })
     await expect(readSkill(skillPage, { ...other, refresh: true })).rejects.toMatchObject({
       code: "AUTH_REQUIRED",
@@ -626,6 +683,7 @@ test("public SDK binds complete pins to the selected credential across rejection
     expect(source.requests).toHaveLength(beforeOtherPrepare)
 
     // A real rejection of A remains authoritative until fresh A validation.
+    await restartConsumer(source, options.env)
     source.setPhase("credential-a-denied", { denyAuthentication: true })
     await expect(readSkill(skillPage, { ...options, refresh: true })).rejects.toMatchObject({
       code: "AUTH_REQUIRED",
@@ -739,7 +797,7 @@ for (const code of ["ACCESS_DENIED", "AUTH_REQUIRED"] as const)
           for (const purpose of ["inspect", "use"] as const) {
             const prepared = await consume(
               {
-                version: 1,
+                version: 2,
                 targets: [main.ref],
                 purpose,
                 freshness: { policy: offline ? "offline" : "default" },
@@ -770,7 +828,7 @@ test("public SDK reports the retired cache generation when clear races a current
     const hold = source.holdNext({ method: "GET", path: `/v1/pages/${skillPage}/markdown` })
     const pending = consume(
       {
-        version: 1,
+        version: 2,
         targets: [skillPage],
         purpose: "inspect",
         freshness: { policy: "refresh" },
@@ -932,7 +990,7 @@ function ageCurrentObservations(options: ReturnType<typeof sdkOptions>, ageMs: n
 }
 
 const fiveMinuteUse = {
-  version: 1 as const,
+  version: 2 as const,
   targets: [skillPage],
   purpose: "use" as const,
   freshness: { policy: "max_age" as const, max_age_ms: 300_000 },
@@ -945,6 +1003,7 @@ test("public SDK reuses complete five-minute online graphs across independent pr
     join(root, "requests.jsonl"),
   )
   const options = sdkOptions(source, root, "shared")
+  await source.startConsumer(options.env)
   try {
     const invoke = await processConsumer(root, options)
     const cold = readyConsumption(await invoke(fiveMinuteUse))
@@ -1000,6 +1059,7 @@ test.each([false, true])(
       join(root, "requests.jsonl"),
     )
     const options = sdkOptions(source, root, "shared")
+    await source.startConsumer(options.env)
     const refresh = { ...fiveMinuteUse, freshness: { policy: "refresh" } }
     try {
       const invoke = await processConsumer(root, options)
@@ -1008,14 +1068,13 @@ test.each([false, true])(
       const binding = first.preparation.session_bindings.find(
         (value) => value.record.id === rootId,
       )!
-      const snapshotPath = join(
-        options.env.NTN_SKILLS_HOME,
-        "snapshots",
-        binding.snapshot_id + ".json",
-      )
+      const snapshotId = binding.snapshot_id
+      const snapshotPath = join(options.env.NTN_SKILLS_HOME, artifactManifestKey(snapshotId))
       const originalManifest = await readFile(snapshotPath)
       await expect(
-        readFile(join(options.env.NTN_SKILLS_HOME, "objects", hash)),
+        readFile(
+          join(options.env.NTN_SKILLS_HOME, artifactFileKey(snapshotId, "scripts/read-only.sh")),
+        ),
       ).rejects.toMatchObject({ code: "ENOENT" })
       if (changeRequiredMetadata) {
         const child = source.notion.skills.find((row: { id: string }) => row.id === currentId(902))
@@ -1045,18 +1104,15 @@ test.each([false, true])(
       })
       let retained: unknown
       try {
-        const stored = database
-          .prepare("SELECT manifest FROM snapshots WHERE id = ?")
-          .get(binding.snapshot_id)
         const proof = database
           .prepare("SELECT payload FROM shared_local_records WHERE key = ?")
           .get(
             `cache/shared-current-tree-validation/${refreshed.preparation.scope}/${binding.snapshot_id}.json`,
           )
-        if (typeof stored?.manifest !== "string" || typeof proof?.payload !== "string")
+        if (typeof proof?.payload !== "string")
           throw new Error("Missing persisted immutable manifest proof")
         retained = {
-          manifest: JSON.parse(stored.manifest),
+          manifest: JSON.parse((await readFile(snapshotPath)).toString()),
           proof: JSON.parse(proof.payload),
           observations,
         }
@@ -1132,7 +1188,9 @@ test.each([false, true])(
       expect(proof.verified_paths).toEqual(["SKILL.md"])
       expect(await readFile(snapshotPath)).toEqual(originalManifest)
       await expect(
-        readFile(join(options.env.NTN_SKILLS_HOME, "objects", hash)),
+        readFile(
+          join(options.env.NTN_SKILLS_HOME, artifactFileKey(snapshotId, "scripts/read-only.sh")),
+        ),
       ).rejects.toMatchObject({ code: "ENOENT" })
       expect(source.unexpected).toEqual([])
       noConsumerWrites(source)
@@ -1150,6 +1208,7 @@ test("public SDK default one-hour freshness reuses a thirty-minute graph and rev
     join(root, "requests.jsonl"),
   )
   const options = sdkOptions(source, root, "shared")
+  await source.startConsumer(options.env)
   const input = { ...fiveMinuteUse, freshness: { policy: "default" } }
   try {
     const invoke = await processConsumer(root, options)
@@ -1220,6 +1279,7 @@ test("public SDK online graph cache still authenticates expired, forced, missing
   const root = await mkdtemp(join(await realpath(tmpdir()), "sdk-hot-boundaries-"))
   const source = await startSdkSourceFixture(await sample(), join(root, "requests.jsonl"))
   const options = sdkOptions(source, root, "shared")
+  await source.startConsumer(options.env)
   try {
     const invoke = await processConsumer(root, options)
     const cold = readyConsumption(await invoke(fiveMinuteUse))
@@ -1258,7 +1318,10 @@ test("public SDK online graph cache still authenticates expired, forced, missing
         .some((row: { path: string }) => row.path === `/v1/pages/${skillPage}`),
     ).toBe(true)
     const binding = expired.preparation.session_bindings[0]!
-    const object = join(options.env.NTN_SKILLS_HOME, "objects", binding.body_sha256)
+    const object = join(
+      options.env.NTN_SKILLS_HOME,
+      artifactFileKey(binding.snapshot_id, binding.record.entrypoint),
+    )
     await rename(object, `${object}.retained-by-hot-cache-test`)
     const beforeMissing = source.requests.length
     const missing = readyConsumption(await invoke(fiveMinuteUse))
@@ -1269,6 +1332,15 @@ test("public SDK online graph cache still authenticates expired, forced, missing
     ).toEqual(expectedContent)
     expect(source.requests.length).toBeGreaterThan(beforeMissing)
     expect(await readFile(object, "utf8")).toBe(expectedContent[0])
+    const otherOptions = {
+      ...options,
+      env: { ...options.env, NOTION_API_TOKEN: "independent-controlled-credential" },
+    }
+    expect(await invoke(fiveMinuteUse, false, otherOptions)).toMatchObject({
+      status: "failed",
+      error: { code: "SERVICE_SCOPE_MISMATCH" },
+    })
+    await restartConsumer(source, otherOptions.env)
     const beforeOther = source.requests.length
     const other = readyConsumption(
       await invoke(fiveMinuteUse, false, {
@@ -1294,7 +1366,7 @@ test("public SDK metadata selections survive independent processes and cache cle
   await setup(async ({ source, root, options }) => {
     const invoke = await processConsumer(root, options)
     const inspect = {
-      version: 1,
+      version: 2,
       targets: [skillPage],
       purpose: "inspect",
       freshness: { policy: "refresh" },
@@ -1326,7 +1398,7 @@ test("public SDK metadata selections survive independent processes and cache cle
     await invoke(undefined, true)
     for (const selected of selections) {
       const used = await invoke({
-        version: 1,
+        version: 2,
         targets: [skillPage],
         purpose: "use",
         freshness: { policy: "offline" },
@@ -1349,7 +1421,7 @@ test("public SDK metadata selections survive independent processes and cache cle
     expect(source.requests).toHaveLength(before)
     const binding = bindings[1]!
     const forged = await invoke({
-      version: 1,
+      version: 2,
       targets: [skillPage],
       purpose: "use",
       freshness: { policy: "offline" },
@@ -1366,7 +1438,7 @@ test("public SDK metadata selections survive independent processes and cache cle
     if (changed.status !== "ready") throw new Error("Expected changed content")
     expect(changed.preparation.session_bindings[0]?.version_id).not.toBe(binding.version_id)
     const retained = await invoke({
-      version: 1,
+      version: 2,
       targets: [skillPage],
       purpose: "use",
       freshness: { policy: "offline" },
@@ -1442,8 +1514,8 @@ test.each([0, 1200])(
   },
 )
 
-test("last public waiter cancellation closes its transport and the same pin can retry", async () => {
-  await setup(async ({ source, input, options }) => {
+test("last public waiter cancellation leaves the service-owned acquisition finite and reusable", async () => {
+  await setup(async ({ source, input, options, snapshotId }) => {
     const hold = source.holdNext({ method: "POST", path: recordsPath, afterHeaders: true })
     const controllers = [new AbortController(), new AbortController()]
     const first = readResources(input, { ...options, signal: controllers[0]!.signal })
@@ -1455,11 +1527,21 @@ test("last public waiter cancellation closes its transport and the same pin can 
       "cancelled",
       "cancelled",
     ])
-    const closed = await hold.closed
-    expect(closed.terminal).toBe("aborted")
+    expect(bodyCalls(source)[0].closed_monotonic_ns).toBeNull()
+    hold.release()
+    expect((await hold.closed).terminal).toBe("finished")
+    await vi.waitFor(
+      async () =>
+        expect(
+          await readFile(
+            join(options.env.NTN_SKILLS_HOME, artifactFileKey(snapshotId, "scripts/read-only.sh")),
+          ),
+        ).toEqual(Buffer.from(raw)),
+      { timeout: input.budget.timeBudgetMs },
+    )
     ready(await readResources(input, options))
     await idle(source)
-    expect(bodyCalls(source)).toHaveLength(2)
+    expect(bodyCalls(source)).toHaveLength(1)
   })
 })
 
@@ -1559,7 +1641,7 @@ async function selectAfterSourceRevision(
   options: Awaited<ReturnType<typeof bootstrap>>["options"],
   snapshotId: string,
 ) {
-  const manifest = join(options.env.NTN_SKILLS_HOME, "snapshots", snapshotId + ".json")
+  const manifest = join(options.env.NTN_SKILLS_HOME, artifactManifestKey(snapshotId))
   const retained = await readFile(manifest)
   const current = await readSkill(skillPage, { ...options, refresh: true })
   expect(current.snapshot_id).not.toBe(snapshotId)
@@ -1583,6 +1665,49 @@ function noConsumerWrites(source: Source) {
     [],
   )
 }
+
+test("T14 a new lazy resource request cannot inherit admission after refresh observes Source applying", async () => {
+  const revisions = await sourceRevisions()
+  await setup(
+    async ({ source, root, input, options }) => {
+      const hold = source.holdNext({ method: "POST", path: recordsPath })
+      const admitted = readResources(input, options)
+      await hold.reached
+      await sourceFact(source, root, "applying", revisions.applying)
+      await expect(readSkill(skillPage, { ...options, refresh: true })).rejects.toMatchObject({
+        code: "CURRENT_SOURCE_NOT_READY",
+      })
+      const before = Number(property(property(await serviceStatus(options)).totals).coalesced)
+      let lateResult: Awaited<ReturnType<typeof readResources>> | undefined
+      const late = readResources(input, options).then((result) => {
+        lateResult = result
+        return result
+      })
+      try {
+        // Reach either a fresh rejected admission or the incorrect shared-job
+        // join before releasing A. This never relies on a scheduling sleep.
+        await vi.waitFor(
+          async () => {
+            const shared = Number(property(property(await serviceStatus(options)).totals).coalesced)
+            expect(lateResult !== undefined || shared > before).toBe(true)
+          },
+          { timeout: input.budget.timeBudgetMs },
+        )
+      } finally {
+        hold.release()
+      }
+      expect(await late).toMatchObject({
+        status: "failed",
+        error: { code: "CURRENT_SOURCE_NOT_READY" },
+      })
+      ready(await admitted)
+      await idle(source)
+      expect(bodyCalls(source)).toHaveLength(1)
+      noConsumerWrites(source)
+    },
+    { currentSource: revisions.first },
+  )
+})
 
 test("T14 shared admitted bytes survive creator cancellation and 429 while a new acquisition observes Source applying", async () => {
   const revisions = await sourceRevisions()
@@ -1625,17 +1750,24 @@ test("T14 shared admitted bytes survive creator cancellation and 429 while a new
       // to exact A bytes. A fresh selection now observes the complete B tree.
       await sourceFact(source, root, "ready-B", revisions.second)
       const next = await selectAfterSourceRevision(input, options, snapshotId)
+      const reads = bodyCalls(source).length
+      // B's package is a different immutable tree. Its first missing resource
+      // still needs current admission before reusing exact acquisition bytes.
+      ready(await readResources(next, options))
+      expect(bodyCalls(source)).toHaveLength(reads)
       const calls = source.requests.length
       ready(await readResources(next, options))
       ready(await readResources(input, options))
       expect(source.requests).toHaveLength(calls)
       noConsumerWrites(source)
     },
-    { currentSource: revisions.first, emptyFirstRecordsPage: true },
+    // This replay needs two admitted byte waiters and one new current
+    // admission concurrently. The ordinary service queue/budget test keeps 2.
+    { currentSource: revisions.first, emptyFirstRecordsPage: true, preparationConcurrency: 3 },
   )
 })
 
-test("T14 cancelling every admitted reader closes a partial page without publishing before Source revision retry", async () => {
+test("T14 cancelled waiters receive no partial files while admitted service work completes without granting a new acquisition", async () => {
   const revisions = await sourceRevisions()
   await setup(
     async ({ source, root, input, options, snapshotId }) => {
@@ -1650,13 +1782,11 @@ test("T14 cancelling every admitted reader closes a partial page without publish
       const cancelled = await Promise.all([first, second])
       expect(cancelled.map((result) => result.status)).toEqual(["cancelled", "cancelled"])
       expect(cancelled.every((result) => !("files" in result))).toBe(true)
-      const closed = await hold.closed
-      expect(closed.terminal).toBe("aborted")
-      expect(closed.observed_response_bytes).toBeGreaterThan(0)
-      expect(closed.response_bytes_complete).toBe(false)
-      expect(closed.decoded_response_bytes).toBeNull()
+      expect(bodyCalls(source)[0].closed_monotonic_ns).toBeNull()
       await expect(
-        readFile(join(options.env.NTN_SKILLS_HOME, "objects", hash)),
+        readFile(
+          join(options.env.NTN_SKILLS_HOME, artifactFileKey(snapshotId, "scripts/read-only.sh")),
+        ),
       ).rejects.toMatchObject({ code: "ENOENT" })
       const denied = await readResources(input, options)
       expect(denied).toMatchObject({
@@ -1664,18 +1794,35 @@ test("T14 cancelling every admitted reader closes a partial page without publish
         error: { code: "CURRENT_SOURCE_NOT_READY" },
       })
       expect(bodyCalls(source)).toHaveLength(1)
+      hold.release()
+      const closed = await hold.closed
+      expect(closed.terminal).toBe("finished")
+      expect(closed.response_bytes_complete).toBe(true)
+      await vi.waitFor(
+        async () =>
+          expect(
+            await readFile(
+              join(
+                options.env.NTN_SKILLS_HOME,
+                artifactFileKey(snapshotId, "scripts/read-only.sh"),
+              ),
+            ),
+          ).toEqual(Buffer.from(raw)),
+        { timeout: input.budget.timeBudgetMs },
+      )
       await sourceFact(source, root, "ready-B", revisions.second)
       const next = await selectAfterSourceRevision(input, options, snapshotId)
       ready(await readResources(next, options))
       await idle(source)
-      expect(bodyCalls(source)).toHaveLength(2)
-      expect(bodyCalls(source)[1].terminal).toBe("finished")
+      // A fresh current admission may reuse the exact acquired bytes. It does
+      // not inherit A's eligibility or manufacture another retained body tree.
+      expect(bodyCalls(source)).toHaveLength(1)
       const calls = source.requests.length
       ready(await readResources(next, options))
       expect(source.requests).toHaveLength(calls)
       noConsumerWrites(source)
     },
-    { currentSource: revisions.first },
+    { currentSource: revisions.first, preparationConcurrency: 3 },
   )
 })
 
@@ -1724,7 +1871,9 @@ test("T14 shared 429 retry spends each caller's original budget and publishes no
       await idle(source)
       expect(bodyCalls(source).map((row: { status: number }) => row.status)).toEqual([200, 429])
       await expect(
-        readFile(join(options.env.NTN_SKILLS_HOME, "objects", hash)),
+        readFile(
+          join(options.env.NTN_SKILLS_HOME, artifactFileKey(snapshotId, "scripts/read-only.sh")),
+        ),
       ).rejects.toMatchObject({ code: "ENOENT" })
       const denied = await readResources(input, options)
       expect(denied).toMatchObject({

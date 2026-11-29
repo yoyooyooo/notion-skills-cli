@@ -1,6 +1,7 @@
 import { ByteSize, Clock, Effect, FileSystem, Option, Path, Schema } from "effect"
-import { fail, property, SkillsError } from "./model.ts"
+import { fail, property, SkillsError, SnapshotSchema } from "./model.ts"
 import { Store } from "./store.ts"
+import { artifactFileKey } from "./artifact-files.ts"
 import { sha256 } from "./store.ts"
 import {
   cacheCapacity,
@@ -43,14 +44,16 @@ export function configureCacheCapacity(input: {
       policy,
       scope: REBUILDABLE_CACHE_PREFIXES,
       admission: "new_runtime_skips_over_budget_optional_indexes",
-      automatic_deletion: false,
+      metadata_automatic_deletion: false,
+      acquisition_collection: "service_and_cache_gc",
+      acquisition_scope: "acquisition/blobs/",
       physical_disk_limit: false,
     }
   })
 }
 
-/** Offline inventory. Logical payloads, unique immutable objects and allocated
- * SQLite files are separate quantities; unknown external references stay protected. */
+/** Offline inventory keeps metadata, real installed trees, raw acquisition bytes
+ * and SQLite allocation separate. GC evaluates live references at its barrier. */
 export function cacheRetentionReport() {
   return Effect.gen(function* () {
     const store = yield* Store
@@ -61,7 +64,7 @@ export function cacheRetentionReport() {
     const keys = new Set<string>()
     for (const prefix of [
       "cache",
-      "snapshots",
+      "packages",
       "operations",
       "plans",
       "sync",
@@ -77,7 +80,8 @@ export function cacheRetentionReport() {
     )
     for (const key of retained.keys()) keys.add(key)
     const entries = []
-    const objectOwners = new Map<
+    const packages = []
+    const acquisitionOwners = new Map<
       string,
       { owners: Set<string>; snapshots: Set<string>; reasons: Set<string> }
     >()
@@ -113,9 +117,33 @@ export function cacheRetentionReport() {
         retained_since_ms: retainedSince,
         age_ms: retainedSince === null || now < retainedSince ? null : now - retainedSince,
       })
-      for (const match of payload.matchAll(/(?:objects\/)?([a-f0-9]{64})/gu)) {
+      if (/^packages\/s_[a-f0-9]{64}\/manifest\.json$/u.test(key)) {
+        const manifest = yield* store.readJson(key, SnapshotSchema)
+        if (manifest !== undefined) {
+          let installedBytes = 0,
+            installedFiles = 0
+          for (const file of manifest.files) {
+            const location = path.join(store.root, artifactFileKey(manifest.snapshot_id, file.path))
+            if (!(yield* fs.exists(location))) continue
+            const info = yield* fs.stat(location)
+            if (info.type === "File") {
+              installedBytes += Number(ByteSize.toBigInt(info.size))
+              installedFiles++
+            }
+          }
+          packages.push({
+            artifact_id: manifest.snapshot_id,
+            record_id: manifest.record.id,
+            declared_files: manifest.files.length,
+            declared_bytes: manifest.files.reduce((sum, file) => sum + file.bytes, 0),
+            installed_files: installedFiles,
+            installed_bytes: installedBytes,
+          })
+        }
+      }
+      for (const match of payload.matchAll(/([a-f0-9]{64})/gu)) {
         const hash = match[1]!
-        const group = objectOwners.get(hash) ?? {
+        const group = acquisitionOwners.get(hash) ?? {
           owners: new Set<string>(),
           snapshots: new Set<string>(),
           reasons: new Set<string>(),
@@ -123,31 +151,36 @@ export function cacheRetentionReport() {
         if (typeof owner.record_id === "string") group.owners.add(owner.record_id)
         if (typeof owner.snapshot_id === "string") group.snapshots.add(owner.snapshot_id)
         for (const reason of reasons) group.reasons.add(reason)
-        objectOwners.set(hash, group)
+        acquisitionOwners.set(hash, group)
       }
     }
-    const objects = []
-    const objectRoot = path.join(store.root, "objects")
+    const acquisitionBlobs = []
+    const objectRoot = path.join(store.cacheRoot, "acquisition", "blobs")
     if (yield* fs.exists(objectRoot))
       for (const hash of (yield* fs.readDirectory(objectRoot))
         .filter((name) => /^[a-f0-9]{64}$/u.test(name))
         .sort()) {
         const info = yield* fs.stat(path.join(objectRoot, hash))
-        const refs = objectOwners.get(hash)
+        const refs = acquisitionOwners.get(hash)
         const reasons = refs === undefined ? ["reference_coverage_unknown"] : [...refs.reasons]
-        if (reasons.length === 0) reasons.push("immutable_bytes_outside_capacity_scope")
-        if ((refs?.owners.size ?? 0) > 1) reasons.push("shared_object")
-        objects.push({
+        if ((refs?.owners.size ?? 0) > 1) reasons.push("shared_acquisition_blob")
+        acquisitionBlobs.push({
           sha256: hash,
           bytes: Number(ByteSize.toBigInt(info.size)),
           allocated_bytes: Option.isSome(info.blocks) ? Number(info.blocks.value * 512n) : null,
           owners: [...(refs?.owners ?? [])].sort(),
           snapshots: [...(refs?.snapshots ?? [])].sort(),
-          protected_by: reasons,
+          metadata_references: reasons,
         })
       }
     const database = []
-    for (const suffix of ["state.sqlite", "state.sqlite-wal", "state.sqlite-shm"]) {
+    for (const suffix of [
+      "state.sqlite",
+      "state.sqlite-wal",
+      "state.sqlite-shm",
+      "distribution.sqlite",
+      "distribution.sqlite-journal",
+    ]) {
       const location = path.join(store.root, suffix)
       if (!(yield* fs.exists(location))) continue
       const info = yield* fs.stat(location)
@@ -165,12 +198,13 @@ export function cacheRetentionReport() {
     )
     const bytes = eligible.reduce((sum, row) => sum + row.logical_bytes, 0)
     return {
-      version: 1 as const,
+      version: 2 as const,
       operation: "cache_retention_report" as const,
       policy,
       scope: REBUILDABLE_CACHE_PREFIXES,
       entries,
-      objects,
+      packages,
+      acquisition_blobs: acquisitionBlobs,
       database,
       totals: {
         rebuildable_logical_bytes: bytes,
@@ -181,12 +215,13 @@ export function cacheRetentionReport() {
           .filter((row) => row.retired)
           .reduce((sum, row) => sum + row.logical_bytes, 0),
         protected_logical_bytes: protectedEntries.reduce((sum, row) => sum + row.logical_bytes, 0),
-        unique_object_bytes: objects.reduce((sum, row) => sum + row.bytes, 0),
-        object_count: objects.length,
+        installed_bytes: packages.reduce((sum, row) => sum + row.installed_bytes, 0),
+        package_count: packages.length,
+        acquisition_bytes: acquisitionBlobs.reduce((sum, row) => sum + row.bytes, 0),
+        acquisition_blob_count: acquisitionBlobs.length,
         over_budget: bytes > policy.max_bytes,
       },
       unknown: [
-        "external_broker_materializations_and_active_sessions",
         ...(store.rebuildableCacheRecords === undefined ? ["retired_sqlite_payload_bytes"] : []),
       ],
       remote_requests: 0,
@@ -229,7 +264,7 @@ export function previewCacheReclamation() {
       plan_id: planId,
       candidates,
       expected_rebuildable_logical_bytes: remaining,
-      file_objects: "protected",
+      content_collection: "same_reference_barrier_via_cache_gc",
       sqlite_allocation: "unchanged_until_database_reuses_pages",
     }
   })
@@ -260,7 +295,7 @@ export function reclaimCache(input: { readonly planId: string }) {
       operation: "cache_reclaim" as const,
       plan_id: preview.plan_id,
       ...result,
-      protected_objects_unchanged: true,
+      installed_files_unchanged: true,
       sqlite_allocation: "not_compacted",
       physical_disk_limit: false,
     }

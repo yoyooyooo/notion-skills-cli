@@ -142,18 +142,18 @@ describe("selective fixed resources", () => {
       ],
     }
     const f = fixture([new Response(bytes.slice())])
-    f.objects.set(`objects/${excluded.sha256}`, new Uint8Array(unused.length))
+    f.objects.set(`acquisition/blobs/${excluded.sha256}`, new Uint8Array(unused.length))
     const paths = [alias.path, first.path]
     const files = await f.run(materializeFixedHttpFiles(input, {}, paths))
     expect(files.map((entry) => entry.path)).toEqual([first.path, alias.path])
     expect(files.every((entry) => digest(entry.bytes) === first.sha256)).toBe(true)
-    expect(f.objectReads).toEqual([`objects/${first.sha256}`])
+    expect(f.objectReads).toEqual([`acquisition/blobs/${first.sha256}`])
     expect(f.requests.map((request) => request.url)).toEqual([publicUrl])
     f.objectReads.length = 0
     expect(await f.run(materializeFixedHttpFiles(input, {}, paths))).toEqual(files)
-    expect(f.objectReads).toEqual([`objects/${first.sha256}`])
+    expect(f.objectReads).toEqual([`acquisition/blobs/${first.sha256}`])
     expect(f.requests).toHaveLength(1)
-    f.objects.set(`objects/${first.sha256}`, new Uint8Array(bytes.length))
+    f.objects.set(`acquisition/blobs/${first.sha256}`, new Uint8Array(bytes.length))
     expect(
       (await f.run(Effect.flip(materializeFixedHttpFiles(input, {}, [first.path])))).code,
     ).toBe("FIXED_RESOURCE_CACHE_CORRUPT")
@@ -219,10 +219,10 @@ describe("selective fixed resources", () => {
     const source = localSource(manifest(first, excluded))
     const options = { scope, bindings: [localBinding("/controlled/private")] }
     const f = fixture()
-    f.objects.set(`objects/${first.sha256}`, bytes)
+    f.objects.set(`acquisition/blobs/${first.sha256}`, bytes)
     const files = await f.run(materializeFixedLocalFiles(source, options, [first.path]))
     expect(files).toEqual([{ path: first.path, sha256: first.sha256, bytes }])
-    expect(f.objectReads).toEqual([`objects/${first.sha256}`])
+    expect(f.objectReads).toEqual([`acquisition/blobs/${first.sha256}`])
     expect(f.json.has(`content-restrictions/local/${first.sha256}.json`)).toBe(true)
     expect(f.json.has(`content-restrictions/local/${excluded.sha256}.json`)).toBe(false)
     f.objectReads.length = 0
@@ -361,7 +361,7 @@ describe("fixed public HTTP resources", () => {
     expect(warm).toEqual(cold)
     expect(f.metrics.snapshot()).toEqual(before)
     expect(f.requests).toHaveLength(1)
-    expect(f.writes).toEqual([`objects/${digest(bytes)}`])
+    expect(f.writes).toEqual([`acquisition/blobs/${digest(bytes)}`])
   })
 
   test.each([
@@ -397,7 +397,7 @@ describe("fixed public HTTP resources", () => {
   test("requires explicit machine origin authorization even when the requested hash is cached", async () => {
     const bytes = encode("fixed")
     const f = fixture()
-    f.objects.set(`objects/${digest(bytes)}`, bytes)
+    f.objects.set(`acquisition/blobs/${digest(bytes)}`, bytes)
     const error = await f.run(
       Effect.flip(
         materializeFixedHttpFiles({
@@ -512,7 +512,7 @@ describe("fixed public HTTP resources", () => {
   test("rejects corrupted cached bytes without downloading replacement content", async () => {
     const bytes = encode("fixed")
     const f = fixture()
-    f.objects.set(`objects/${digest(bytes)}`, encode("bad!!"))
+    f.objects.set(`acquisition/blobs/${digest(bytes)}`, encode("bad!!"))
     const error = await f.run(
       Effect.flip(
         materializeFixedHttpFiles({
@@ -647,7 +647,7 @@ describe("fixed local resources", () => {
         reason: "local_resource",
       })
       expect(f.writes.indexOf(restrictionKey)).toBeLessThan(
-        f.writes.indexOf(`objects/${digest(bytes)}`),
+        f.writes.indexOf(`acquisition/blobs/${digest(bytes)}`),
       )
       expect(f.writes.filter((key) => key === restrictionKey)).toHaveLength(1)
     })
@@ -658,7 +658,7 @@ describe("fixed local resources", () => {
     async (field) => {
       const bytes = encode("fixed")
       const f = fixture()
-      f.objects.set(`objects/${digest(bytes)}`, bytes)
+      f.objects.set(`acquisition/blobs/${digest(bytes)}`, bytes)
       const source = localSource(manifest(file("asset", bytes)))
       const error = await f.run(
         Effect.flip(
@@ -723,7 +723,7 @@ describe("fixed local resources", () => {
     const source = localSource(manifest(file("asset", bytes)))
     const options = { scope, bindings: [localBinding("/controlled")] }
     const f = fixture()
-    f.objects.set(`objects/${digest(bytes)}`, bytes)
+    f.objects.set(`acquisition/blobs/${digest(bytes)}`, bytes)
     const failing: Store["Service"] = {
       ...f.store,
       writeJson: () =>

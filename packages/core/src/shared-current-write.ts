@@ -1,4 +1,5 @@
 import { Crypto, Effect, Schema } from "effect"
+import { importedDefaultContext } from "./default-context-veto.ts"
 import { authScope } from "./catalog.ts"
 import { invalidateSnapshotCache, invalidateCurrentLibraryCatalog } from "./cache.ts"
 import {
@@ -365,6 +366,17 @@ const writablePlanFiles = (files: readonly CurrentPlanFile[]) =>
   files.filter((file): file is PreparedCurrentWriteFile => file.kind !== "preserve")
 const isCoordinated = (plan: CurrentWritePlan): plan is PreparedCoordinatedSkillWrite =>
   "source" in plan
+function coordinatedDefaultVeto(
+  plan: Pick<PreparedCoordinatedSkillWrite, "kind" | "main" | "files">,
+) {
+  if (plan.kind !== "skill") return false
+  const main = plan.files.find((file) => file.path === plan.main)
+  return (
+    main !== undefined &&
+    main.kind !== "preserve" &&
+    importedDefaultContext(main.bytes, true) === false
+  )
+}
 const isPatch = (plan: CurrentWritePlan): plan is PreparedCurrentSkillPatch =>
   "contract" in plan && plan.contract === "notion-patch"
 function preservedBinding(binding: PreservedBinding): PreservedBinding {
@@ -668,6 +680,8 @@ function validateCoordinatedTree(plan: Omit<PreparedCoordinatedSkillWrite, "inpu
     (plan.default_context !== undefined && typeof plan.default_context !== "boolean")
   )
     throw invalid("New target defaults must be boolean values.")
+  if (coordinatedDefaultVeto(plan) && plan.default_context !== false)
+    throw invalid("The coordinated Default Context bypasses the exact main file's veto.")
   planSharedFiles({ base: plan.files, mounts: [], overrides: [], entrypoint: plan.main })
   planSharedFiles({
     base: plan.consumption_paths.map((path) => ({ path })),
@@ -838,6 +852,10 @@ function prepareCoordinatedPlan(
       }
     }
     files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    const main = entrypointFor(input.kind)
+    const defaultContext = coordinatedDefaultVeto({ kind: input.kind, main, files })
+      ? false
+      : input.create.default_context
     const plan = {
       contract: "source-coordinated" as const,
       skill_id: input.skill_id,
@@ -845,12 +863,10 @@ function prepareCoordinatedPlan(
       name: input.create.name,
       description: input.create.description,
       ...(input.create.enabled === undefined ? {} : { enabled: input.create.enabled }),
-      ...(input.create.default_context === undefined
-        ? {}
-        : { default_context: input.create.default_context }),
+      ...(defaultContext === undefined ? {} : { default_context: defaultContext }),
       source: { ...input.source },
       authority_transfer: transfer,
-      main: entrypointFor(input.kind),
+      main,
       consumption_paths: [...input.consumption_paths].sort(),
       consumption_sources: input.consumption_sources
         .map((source) => ({ ...source }))
@@ -1617,6 +1633,7 @@ function coordinatedDirectoryMatches(
     current.kind !== plan.kind ||
     current.state.state !== "ready" ||
     current.main.path !== plan.main ||
+    (coordinatedDefaultVeto(plan) && current.default_context) ||
     (inspected.page_id !== null && current.page_id !== inspected.page_id) ||
     current.files.length + 1 !== plan.files.length
   )
@@ -2080,6 +2097,9 @@ function applyPreparedCurrentSkillWrite(
     })
     const api = yield* Notion
     const fieldsForSkill = (creating: boolean): Record<string, unknown> => ({
+      ...(isCoordinated(plan) && coordinatedDefaultVeto(plan)
+        ? { [binding(library, "skills", "Default Context")]: { checkbox: false } }
+        : {}),
       ...(creating || !isCoordinated(plan)
         ? {
             ...(!isPatch(plan) || plan.metadata.name !== undefined

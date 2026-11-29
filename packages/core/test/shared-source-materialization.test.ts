@@ -333,7 +333,7 @@ test("auto transport can read the same frozen bytes through Git after raw-networ
   await f.materialize(source)
   expect(requested).toHaveLength(1)
   expect(f.requests).toHaveLength(1)
-  f.objects.set("objects/" + digest(bytes), encode("corrupt"))
+  f.objects.set("acquisition/blobs/" + digest(bytes), encode("corrupt"))
   expect((await f.rejected(source)).code).toBe("SOURCE_CACHE_CORRUPT")
   expect(requested).toHaveLength(1)
 })
@@ -415,7 +415,7 @@ describe("fixed GitHub source materialization", () => {
     const file = { ...entry("same.md", bytes), sha256: digest(bytes), mode: "100755" as const }
     const source = makeSource([file])
     const f = fixture(new Map())
-    f.objects.set(`objects/${file.sha256}`, bytes)
+    f.objects.set(`acquisition/blobs/${file.sha256}`, bytes)
     const result = await f.materialize(source)
     expect(result[0]).toMatchObject({ sha256: file.sha256, git_oid: file.git_oid, mode: "100755" })
     expect(result[0]?.bytes).toEqual(bytes)
@@ -426,7 +426,7 @@ describe("fixed GitHub source materialization", () => {
     })
     const other = encode("same SHA label cannot authorize different bytes\n")
     const broken = fixture(new Map())
-    broken.objects.set(`objects/${file.sha256}`, other)
+    broken.objects.set(`acquisition/blobs/${file.sha256}`, other)
     expect((await broken.rejected(source)).code).toBe("SOURCE_CACHE_CORRUPT")
     expect(broken.requests).toHaveLength(0)
   })
@@ -465,9 +465,9 @@ describe("fixed GitHub source materialization", () => {
     f.cacheReads.length = 0
     expect(await f.materialize(source, [two.path, one.path])).toEqual(files)
     expect(f.cacheReads).toEqual([key(one.git_oid)])
-    expect(f.objectReads).toEqual([`objects/${digest(selected)}`])
+    expect(f.objectReads).toEqual([`acquisition/blobs/${digest(selected)}`])
     expect(f.requests).toHaveLength(1)
-    f.objects.set(`objects/${digest(selected)}`, new Uint8Array(selected.length))
+    f.objects.set(`acquisition/blobs/${digest(selected)}`, new Uint8Array(selected.length))
     expect((await f.rejected(source, [one.path])).code).toBe("SOURCE_CACHE_CORRUPT")
     expect(f.requests).toHaveLength(1)
   })
@@ -536,8 +536,8 @@ describe("fixed GitHub source materialization", () => {
     expect(f.objects.size).toBe(3)
     for (const file of cold) {
       expect(digest(file.bytes)).toBe(file.sha256)
-      expect(f.objects.get(`objects/${file.sha256}`)).toEqual(file.bytes)
-      expect(f.writes.indexOf(`objects/${file.sha256}`)).toBeLessThan(
+      expect(f.objects.get(`acquisition/blobs/${file.sha256}`)).toEqual(file.bytes)
+      expect(f.writes.indexOf(`acquisition/blobs/${file.sha256}`)).toBeLessThan(
         f.writes.indexOf(key(file.git_oid)),
       )
     }
@@ -596,7 +596,7 @@ describe("fixed GitHub source materialization", () => {
     const source = makeSource([file])
     const f = fixture(new Map([[file.source_path, bytes]]))
     await f.materialize(source)
-    f.objects.set(`objects/${digest(bytes)}`, new Uint8Array(bytes.length))
+    f.objects.set(`acquisition/blobs/${digest(bytes)}`, new Uint8Array(bytes.length))
     const error = await f.rejected(source)
     expect(error.code).toBe("SOURCE_CACHE_CORRUPT")
     expect(f.requests).toHaveLength(1)
@@ -609,7 +609,7 @@ describe("fixed GitHub source materialization", () => {
     const source = makeSource([file])
     const f = fixture(new Map([[file.source_path, bytes]]))
     await f.materialize(source)
-    f.objects.set(`objects/${digest(other)}`, other)
+    f.objects.set(`acquisition/blobs/${digest(other)}`, other)
     f.json.set(key(file.git_oid), {
       version: 1,
       git_oid: file.git_oid,

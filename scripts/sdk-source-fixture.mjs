@@ -1328,7 +1328,15 @@ export async function startSdkSourceFixture(sample, ledgerPath, options = {}) {
   const origin = "http://127.0.0.1:" + server.address().port
   if (sample.view_dynamics?.observations[0])
     setPhase("setup", { viewObservationId: sample.view_dynamics.observations[0].id })
+  const consumers = new Map()
   return {
+    async startConsumer(environment, consumerOptions = {}) {
+      const key = environment.NTN_SKILLS_HOME
+      const existing = consumers.has(key) ? await consumers.get(key) : undefined
+      if (!existing || existing.stopped)
+        consumers.set(key, startSdkConsumerService(environment, consumerOptions))
+      return consumers.get(key)
+    },
     origin,
     ledgerPath,
     eventsPath,
@@ -1345,6 +1353,7 @@ export async function startSdkSourceFixture(sample, ledgerPath, options = {}) {
       if (closing) return closing
       discardPending()
       closing = (async () => {
+        await Promise.all([...consumers.values()].map(async (item) => (await item).close()))
         const settled = [...active].map((record) => record.complete.promise)
         for (const record of active) record.next?.release.resolve()
         const stopped = new Promise((resolve, reject) =>
@@ -1357,5 +1366,100 @@ export async function startSdkSourceFixture(sample, ledgerPath, options = {}) {
       })()
       return closing
     },
+  }
+}
+
+/** Explicit test-owned service; callers choose its environment before any SDK work.
+ * The existing fixture owns shutdown, including parent-process disconnect. */
+export async function startSdkConsumerService(environment, options = {}) {
+  assert.ok(isAbsolute(environment.NTN_SKILLS_HOME), "A private consumer Store is required")
+  assert.ok(isAbsolute(environment.NTN_SKILLS_CONFIG_HOME), "A private consumer config is required")
+  assert.ok(isAbsolute(environment.NTN_SKILLS_CACHE_HOME), "A private consumer cache is required")
+  const { consumerServiceRequest } = await import(
+    new URL("../packages/cli/src/consumer-service-client.ts", import.meta.url).href
+  )
+  const entrypoint = options.entrypoint
+  const source = new URL("../packages/cli/src/consumer-service.ts", import.meta.url).href
+  const code = entrypoint
+    ? "process.argv=[" +
+      JSON.stringify(process.execPath) +
+      "," +
+      JSON.stringify(entrypoint) +
+      ",'service','run'];process.on('disconnect',()=>process.kill(process.pid,'SIGTERM'));await import(" +
+      JSON.stringify(new URL("file://" + entrypoint).href) +
+      ")"
+    : "import {runConsumerService} from " +
+      JSON.stringify(source) +
+      ";process.on('disconnect',()=>process.kill(process.pid,'SIGTERM'));await runConsumerService(process.env)"
+  const child = spawn(options.node ?? process.execPath, ["--input-type=module", "-e", code], {
+    env: environment,
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
+  })
+  let stderr = "",
+    exited = false
+  const finished = new Promise((accept, reject) => {
+    child.once("error", reject)
+    child.once("exit", (code, signal) => {
+      exited = true
+      accept({ code, signal })
+    })
+  })
+  child.stderr.on("data", (chunk) => {
+    stderr = (stderr + chunk.toString()).slice(-65536)
+  })
+  let closing
+  const close = () => {
+    if (closing) return closing
+    closing = (async () => {
+      if (!exited) child.kill("SIGTERM")
+      if (child.connected) child.disconnect()
+      let timer
+      try {
+        await Promise.race([
+          finished,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              child.kill("SIGKILL")
+              reject(new Error("Owned consumer service did not stop"))
+            }, 10000)
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
+      if (child.connected) child.disconnect()
+    })()
+    return closing
+  }
+  try {
+    const deadline = Date.now() + 15000
+    while (Date.now() < deadline) {
+      if (exited) throw new Error("Owned consumer service exited before readiness: " + stderr)
+      try {
+        const status = await consumerServiceRequest(
+          "status",
+          {},
+          { env: environment, deadline: Math.min(deadline, Date.now() + 1000) },
+        )
+        if (status.pid !== child.pid)
+          throw new Error("A different process already owns this consumer Store")
+        return {
+          pid: child.pid,
+          status,
+          close,
+          get stopped() {
+            return exited
+          },
+          stderr: () => stderr,
+        }
+      } catch (error) {
+        if (!["SERVICE_UNAVAILABLE", "SERVICE_WAIT_TIMEOUT"].includes(error.code)) throw error
+      }
+      await new Promise((done) => setTimeout(done, 25))
+    }
+    throw new Error("Owned consumer service readiness timed out: " + stderr)
+  } catch (error) {
+    await close()
+    throw error
   }
 }

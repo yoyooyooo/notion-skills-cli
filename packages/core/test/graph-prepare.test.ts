@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Crypto, Deferred, Effect, Fiber, FileSystem, Path } from "effect"
 import { HttpClient } from "effect/http"
@@ -86,7 +87,7 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
       required: [],
     }
     snapshots.set(name, snapshot)
-    f.objects.set(`objects/${digest(bytes)}`, bytes)
+    f.objects.set(artifactFileKey(snapshot.snapshot_id, snapshot.entrypoint), bytes)
   }
   for (const [name, definition] of entries) {
     const snapshot = snapshots.get(name)!
@@ -111,7 +112,7 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
       members: directory(definition.members ?? []),
     }
     snapshots.set(name, complete)
-    f.json.set(`snapshots/${complete.snapshot_id}.json`, complete)
+    f.json.set(artifactManifestKey(complete.snapshot_id), complete)
     await f.run(
       publishSnapshotObservation(complete, 1000, 1, { sharedBodyValidUntil: Date.now() + 300_000 }),
     )
@@ -132,7 +133,7 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
           Effect.provideService(Store, {
             ...store,
             readJson: (key, schema) => {
-              if (key.startsWith("snapshots/")) opened.set(key, (opened.get(key) ?? 0) + 1)
+              if (key.startsWith("packages/")) opened.set(key, (opened.get(key) ?? 0) + 1)
               return store.readJson(key, schema)
             },
           }),
@@ -394,7 +395,7 @@ describe("graph prepare", () => {
   test("malformed dependency refs stay structured failures and never escape as defects", async () => {
     const f = await fixture({ a: { requires: ["b"] }, b: {} })
     const original = f.snapshots.get("a")!
-    f.json.set(`snapshots/${original.snapshot_id}.json`, {
+    f.json.set(artifactManifestKey(original.snapshot_id), {
       ...original,
       required: [{ id: identity("b"), ref: "skill://broken?unsupported=x", metadata: {} }],
     })
@@ -448,7 +449,7 @@ describe("graph prepare", () => {
     const result = await f.incomplete([f.ref("a")], { budget: { maxDepth: 3 } })
     expect(result.error.code).toBe("PREPARE_DEPTH_BUDGET")
     expect(property(result.error.details).depth).toBe(4)
-    expect(f.opened.get(`snapshots/${f.snapshots.get("b")!.snapshot_id}.json`)).toBe(1)
+    expect(f.opened.get(artifactManifestKey(f.snapshots.get("b")!.snapshot_id))).toBe(1)
   })
 
   test("admission deferral retains retry details for the caller and does not retry", async () => {

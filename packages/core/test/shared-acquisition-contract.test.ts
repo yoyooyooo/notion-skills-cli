@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { librarySchemaResponse } from "./library-schema-fixture.ts"
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
@@ -433,7 +434,7 @@ describe("current acquisition contract", () => {
   test("old cached contracts require reselection without history or remote access", async () => {
     const f = fixture()
     for (const version of [1, 2, 3, 4]) {
-      f.json.set(`snapshots/${f.snapshot.snapshot_id}.json`, {
+      f.json.set(artifactManifestKey(f.snapshot.snapshot_id), {
         ...f.snapshot,
         shared_acquisition: { ...f.snapshot.shared_acquisition, version },
       })
@@ -562,7 +563,7 @@ describe("current acquisition contract", () => {
         expect(result._tag).toBe("Failure")
         if (result._tag !== "Failure") throw new Error("Changed bytes were accepted")
         expect(result.failure.code).toBe("FIXED_RESOURCE_HASH_MISMATCH")
-        expect(f.objects.has(`objects/${hash("body")}`)).toBe(false)
+        expect(f.objects.has(artifactFileKey(f.snapshot.snapshot_id, "SKILL.md"))).toBe(false)
       } else {
         expect(result).toMatchObject({
           _tag: "Success",
@@ -666,7 +667,7 @@ describe("current acquisition contract", () => {
       ),
     )
     expect(files).toEqual([{ path, bytes }])
-    expect(f.objects.get(`objects/${sha256}`)).toEqual(bytes)
+    expect(f.objects.get(artifactFileKey(f.snapshot.snapshot_id, path))).toEqual(bytes)
     expect(f.json.get(`content-restrictions/local/${sha256}.json`)).toEqual({
       version: 1,
       sha256,

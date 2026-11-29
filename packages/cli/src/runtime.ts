@@ -1,8 +1,15 @@
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Context, Layer, Path } from "effect"
+import { Context, Effect, Layer, Path } from "effect"
+import { HttpClient, HttpClientError } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { NotionLive } from "../../core/src/notion.ts"
+import { Notion, NotionLive } from "../../core/src/notion.ts"
+import {
+  NotionCredentialProvider,
+  NotionCredentialProviderLive,
+} from "../../core/src/notion-credential.ts"
+import { NOTION_API_VERSION, notionApiOrigin } from "../../core/src/notion-http.ts"
+import { fail } from "../../core/src/model.ts"
 import { StoreLive } from "../../core/src/store.ts"
 import { IndependentByteReadRuntime } from "../../core/src/shared-immutable-read.ts"
 import { FixedGitObjectReaderLive } from "../../core/src/shared-fixed-git-transport.ts"
@@ -68,10 +75,51 @@ export function nodeRuntime(cwd?: string, env?: Readonly<Record<string, string |
     FixedGitObjectReaderLive.pipe(Layer.provide(local)),
     GhCredentialLive.pipe(Layer.provide(local)),
   )
-  return { local: scopedLocal, store, live: NotionLive.pipe(Layer.provideMerge(platform)) }
+  // This closed transport is a guard for an offline read, not a remote fallback.
+  // In particular it constructs neither NotionTransport nor its request scheduler.
+  const deniedHttp = HttpClient.make((request) =>
+    Effect.fail(
+      new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({
+          request,
+          description: "Offline consumption cannot perform HTTP.",
+        }),
+      }),
+    ),
+  )
+  const offlineNotion = Layer.effect(
+    Notion,
+    Effect.gen(function* () {
+      const provider = yield* NotionCredentialProvider
+      return {
+        request: () =>
+          Effect.fail(
+            fail(
+              "OFFLINE_MISS",
+              "The selected bytes are not installed locally. Explicitly select remote consumption to acquire them.",
+            ),
+          ),
+        version: Effect.succeed(NOTION_API_VERSION),
+        credentialIdentity: Effect.map(provider.resolve, (credential) => credential.identity),
+        apiOrigin: yield* notionApiOrigin,
+        readOnly: true as const,
+      }
+    }),
+  ).pipe(Layer.provide(NotionCredentialProviderLive.pipe(Layer.provide(store))))
+  const offline = Layer.mergeAll(
+    store,
+    offlineNotion,
+    Layer.succeed(HttpClient.HttpClient, deniedHttp),
+    Layer.succeed(IndependentByteReadRuntime, true),
+    FixedGitObjectReaderLive.pipe(Layer.provide(local)),
+    GhCredentialLive.pipe(Layer.provide(local)),
+  )
+  return { local: scopedLocal, store, offline, live: NotionLive.pipe(Layer.provideMerge(platform)) }
 }
 
 const runtime = nodeRuntime()
 export const localRuntime = runtime.local
 export const storeRuntime = runtime.store
 export const live = runtime.live
+
+export const offlineRuntime = runtime.offline

@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Crypto, Deferred, Effect, Fiber, FileSystem, Path } from "effect"
 import { HttpClient } from "effect/http"
@@ -75,7 +76,7 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
       ...snapshot,
       snapshot_id: `s_${digest(selectionSnapshotIdentityInput(snapshot))}`,
     })
-    f.objects.set(`objects/${digest(bytes)}`, bytes)
+    f.objects.set(artifactFileKey(snapshots.get(key)!.snapshot_id, "SKILL.md"), bytes)
   }
   const get = (key: string) => {
     const snapshot = snapshots.get(key)
@@ -107,7 +108,7 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
       members: (definition.members ?? []).map(relation),
     }
     snapshots.set(key, snapshot)
-    f.json.set(`snapshots/${snapshot.snapshot_id}.json`, snapshot)
+    f.json.set(artifactManifestKey(snapshot.snapshot_id), snapshot)
   }
   await f.run(recordScope(scope))
   f.clearCalls()
@@ -125,7 +126,7 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
           Effect.provideService(Store, {
             ...store,
             readJson: (key, schema) => {
-              if (key.startsWith("snapshots/")) opened.set(key, (opened.get(key) ?? 0) + 1)
+              if (key.startsWith("packages/")) opened.set(key, (opened.get(key) ?? 0) + 1)
               return store.readJson(key, schema)
             },
             readBytes: (key) => {
@@ -137,7 +138,7 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
       }),
     )
   const input = (targets: readonly string[]) => ({
-    version: 1 as const,
+    version: 2 as const,
     targets,
     purpose: "use" as const,
     freshness: { policy: "offline" as const },
@@ -146,56 +147,18 @@ async function fixture(definitions: Readonly<Record<string, Definition>>) {
 }
 
 describe("once consume contract", () => {
-  test("retained legacy snapshots consume through the fixed local owner and decode without Store", async () => {
+  test("retired selection identities fail without a compatibility reader or remote request", async () => {
     const f = await fixture({ a: {} })
     const snapshot = f.get("a")
     const retained = {
       ...snapshot,
       snapshot_id: `s_${digest(JSON.stringify([snapshot.scope, snapshot.record.id, snapshot.version_id]))}`,
     }
-    f.json.set(`snapshots/${retained.snapshot_id}.json`, retained)
-    const target = fileRef(retained.record.id, retained.entrypoint, retained.snapshot_id)
-    const crypto = await f.run(Crypto.Crypto)
-    for (const purpose of ["inspect", "use"] as const) {
-      const input = { ...f.input([target]), purpose }
-      const result = await f.run(consume(input))
-      expect(result.status).toBe("ready")
-      if (result.status !== "ready") throw new Error(JSON.stringify(result))
-      expect(result.preparation.nodes[0]).toMatchObject({
-        source: "local_snapshot",
-        freshness: { policy: "pinned" },
-        binding: { snapshot_id: retained.snapshot_id, record: retained.record },
-      })
-      expect(
-        await Effect.runPromise(
-          decodeConsumeResult(result, input).pipe(Effect.provideService(Crypto.Crypto, crypto)),
-        ),
-      ).toEqual(result)
-      for (const [source, policy] of [
-        ["local_cache", "pinned"],
-        ["notion", "refresh"],
-        ["local_snapshot", "offline"],
-      ]) {
-        const changed = {
-          ...result,
-          preparation: {
-            ...result.preparation,
-            nodes: result.preparation.nodes.map((node) =>
-              node.state === "prepared"
-                ? { ...node, source, freshness: { ...node.freshness, policy } }
-                : node,
-            ),
-          },
-        }
-        const decoded = await Effect.runPromise(
-          decodeConsumeResult(changed).pipe(
-            Effect.provideService(Crypto.Crypto, crypto),
-            Effect.result,
-          ),
-        )
-        expect(decoded._tag === "Failure" && decoded.failure.code).toBe("CONSUME_INVALID_PROOF")
-      }
-    }
+    f.json.set(artifactManifestKey(retained.snapshot_id), retained)
+    const result = await f.run(
+      consume(f.input([fileRef(retained.record.id, retained.entrypoint, retained.snapshot_id)])),
+    )
+    expect(result.status).toBe("failed")
     expect(f.calls).toHaveLength(0)
   })
 
@@ -318,7 +281,7 @@ describe("once consume contract", () => {
     ])
     expect(new Set(result.entries.map((entry) => entry.manifest.snapshot_id)).size).toBe(2)
     const wrongRequest = await f.run(
-      decodeConsumeResult(result, { version: 1, targets: [f.ref("a")], purpose: "use" }).pipe(
+      decodeConsumeResult(result, { version: 2, targets: [f.ref("a")], purpose: "use" }).pipe(
         Effect.result,
       ),
     )
@@ -335,7 +298,7 @@ describe("once consume contract", () => {
     expect(
       (
         await f.run(
-          decodeConsumeResult(switched, { version: 1, targets: [f.ref("b")], purpose: "use" }).pipe(
+          decodeConsumeResult(switched, { version: 2, targets: [f.ref("b")], purpose: "use" }).pipe(
             Effect.result,
           ),
         )
@@ -366,14 +329,17 @@ describe("once consume contract", () => {
     const f = currentSnapshotFixture()
     const snapshot = await f.open()
     const main = snapshot.files.find((file) => file.path === snapshot.entrypoint)
-    const bytes = main === undefined ? undefined : f.objects.get(`objects/${main.sha256}`)
+    const bytes =
+      main === undefined
+        ? undefined
+        : f.objects.get(artifactFileKey(snapshot.snapshot_id, main.path))
     if (main === undefined || bytes === undefined) throw new Error("Expected selected main bytes")
     f.objects.clear()
-    f.objects.set(`objects/${main.sha256}`, bytes)
+    f.objects.set(artifactFileKey(snapshot.snapshot_id, main.path), bytes)
     f.clearCalls()
     const result = await f.run(
       consume({
-        version: 1,
+        version: 2,
         targets: [fileRef(snapshot.record.id, snapshot.entrypoint, snapshot.snapshot_id)],
         purpose: "use",
         freshness: { policy: "offline" },
@@ -392,7 +358,7 @@ describe("once consume contract", () => {
   test("a wrong physical main File binding cannot produce a ready consumption", async () => {
     const f = await fixture({ a: {} })
     const snapshot = f.get("a")
-    f.json.set(`snapshots/${snapshot.snapshot_id}.json`, {
+    f.json.set(artifactManifestKey(snapshot.snapshot_id), {
       ...snapshot,
       file_bindings: [{ file_id: "main-a", page_id: id(999), path: "SKILL.md" }],
     })
@@ -414,7 +380,7 @@ describe("once consume contract", () => {
     if (result.status !== "ready") throw new Error(JSON.stringify(result))
     const mutations: Array<(value: Record<string, unknown>) => void> = [
       (value) => {
-        value.version = 2
+        value.version = 999
       },
       (value) => {
         property(value.preparation).status = "partial"
@@ -504,7 +470,7 @@ describe("once consume contract", () => {
     expect(conflict.error.code).toBe("PREPARE_VERSION_CONFLICT")
     const main = f.get("a").files[0]
     if (main === undefined) throw new Error("Expected main")
-    f.objects.set(`objects/${main.sha256}`, encode("corrupt"))
+    f.objects.set(artifactFileKey(f.get("a").snapshot_id, main.path), encode("corrupt"))
     const consumed = await f.run(consume(f.input([f.ref("a")])))
     const prepared = await f.run(
       prepareGraph({ roots: [f.ref("a")], purpose: "use", freshness: { policy: "offline" } }).pipe(
@@ -530,7 +496,7 @@ describe("once consume contract", () => {
       if (result.status !== "failed") throw new Error("Expected unsupported capability")
       expect(result.error.code).toBe("CONSUME_UNSUPPORTED")
     }
-    const unknown = await f.run(consume({ ...f.input([f.ref("a")]), version: 2 }))
+    const unknown = await f.run(consume({ ...f.input([f.ref("a")]), version: 999 }))
     expect(unknown.status).toBe("failed")
     expect(f.opened.size).toBe(0)
     expect(f.calls).toHaveLength(0)
@@ -547,7 +513,7 @@ describe("once consume contract", () => {
         const api = yield* Notion
         const running = yield* Effect.forkChild(
           consume(
-            { version: 1, targets: [id(100)], purpose: "use", freshness: { policy: "refresh" } },
+            { version: 2, targets: [id(100)], purpose: "use", freshness: { policy: "refresh" } },
             { signal: stop.signal },
           ).pipe(
             Effect.provideService(Notion, {
@@ -601,7 +567,7 @@ describe("once consume contract", () => {
         const api = yield* Notion
         const running = yield* Effect.forkChild(
           consume({
-            version: 1,
+            version: 2,
             targets: [id(100)],
             purpose: "use",
             freshness: { policy: "refresh" },

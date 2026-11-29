@@ -208,7 +208,7 @@ describe("privacy publication", () => {
       const bytes = encode("verified private alias\n"),
         required = encode("unavailable required body\n")
       const hash = digest(bytes),
-        object = `objects/${hash}`
+        object = `acquisition/blobs/${hash}`
       const marker = `content-restrictions/local/${hash}.json`
       const published = Latch.makeUnsafe(),
         calls: string[] = [],
@@ -375,7 +375,7 @@ describe("privacy publication", () => {
       expect(f.json.size).toBe(0)
       bodies.set(urlFor("public.txt"), bytes)
       await f.run(materializeSharedSourcePlan(sourcePlan(base)))
-      f.objects.set(`objects/${digest(bytes)}`, damaged)
+      f.objects.set(`acquisition/blobs/${digest(bytes)}`, damaged)
       const requests = [...f.requests]
       expect(
         (
@@ -446,7 +446,7 @@ describe("selective source plan", () => {
     expect(selected.files).toEqual([{ path: "public.txt", bytes }])
     expect(selected.local_paths).toEqual(["public.txt"])
     expect(f.requests).toEqual([httpUrl])
-    expect(f.objectReads).toEqual([`objects/${digest(bytes)}`])
+    expect(f.objectReads).toEqual([`acquisition/blobs/${digest(bytes)}`])
     expect(localReads).toEqual([])
     const restriction = `content-restrictions/local/${digest(bytes)}.json`
     expect(f.json.get(restriction)).toEqual({
@@ -584,7 +584,7 @@ describe("selective source plan", () => {
       identity: { kind: "sha256", sha256: digest(local) },
     })
     f.json.set(`cache/shared-github-blobs/${gitOid(unusedGit)}.json`, { version: "corrupt unused" })
-    f.objects.set(`objects/${digest(unusedHttp)}`, new Uint8Array(unusedHttp.length))
+    f.objects.set(`acquisition/blobs/${digest(unusedHttp)}`, new Uint8Array(unusedHttp.length))
     const selected = ["assets/icon.bin", "SKILL.md"]
     const cold = await f.run(materializeSharedSourcePlan(plan, options, selected))
     expect(cold.source_plan_id).toBe(await f.run(sharedSourcePlanId(plan)))
@@ -595,7 +595,7 @@ describe("selective source plan", () => {
     ])
     expect(cold.local_paths).toEqual([])
     expect(f.requests).toEqual([gitUrl(source, "fixed/SKILL.md"), signed])
-    expect(f.objectReads).toEqual([`objects/${digest(icon)}`])
+    expect(f.objectReads).toEqual([`acquisition/blobs/${digest(icon)}`])
     expect(f.jsonReads).not.toContain(`cache/shared-github-blobs/${gitOid(unusedGit)}.json`)
     expect(await f.run(materializeSharedSourcePlan(plan, options, selected))).toEqual(cold)
     expect(f.requests).toHaveLength(2)
@@ -854,7 +854,7 @@ describe("fixed multi-source materialization", () => {
       expect(
         f.writes.every(
           (key) =>
-            key.startsWith("objects/") ||
+            key.startsWith("acquisition/blobs/") ||
             key.startsWith("cache/shared-github-blobs/") ||
             key.startsWith("content-restrictions/local/"),
         ),
@@ -957,7 +957,7 @@ describe("fixed multi-source materialization", () => {
       "HTTP_RESOURCE_UNAVAILABLE",
     )
     expect(f.requests).toEqual([gitUrl(source, "fixed/base.txt"), httpUrl])
-    expect(f.writes.some((key) => key.startsWith("snapshots/") || key.startsWith("records/"))).toBe(
+    expect(f.writes.some((key) => key.startsWith("packages/") || key.startsWith("records/"))).toBe(
       false,
     )
   })

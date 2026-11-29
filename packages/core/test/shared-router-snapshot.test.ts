@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Crypto, Effect, FileSystem, Path } from "effect"
 import { HttpClient } from "effect/http"
@@ -123,7 +124,7 @@ function mainText(
 ) {
   const file = snapshot.files.find((item) => item.path === "ROUTER.md")
   if (!file) throw new Error("Router entrypoint missing")
-  const bytes = f.objects.get(`objects/${file.sha256}`)
+  const bytes = f.objects.get(artifactFileKey(snapshot.snapshot_id, file.path))
   if (!bytes) throw new Error("Router object missing")
   return new TextDecoder().decode(bytes)
 }
@@ -160,7 +161,7 @@ describe("shared Router snapshot integration", () => {
   test("member metadata refresh changes the directory without rewriting authored body or an existing local selection", async () => {
     const f = routerFixture()
     const first = await f.target()
-    const original = structuredClone(f.json.get(`snapshots/${first.snapshot_id}.json`))
+    const original = structuredClone(f.json.get(artifactManifestKey(first.snapshot_id)))
     for (const [key, value] of f.json)
       if (key.startsWith("cache/latest/")) property(value).validated_at = Date.now() - 3_600_001
     property(f.member.properties)["Description"] = rich("description", "Updated member description")
@@ -173,7 +174,7 @@ describe("shared Router snapshot integration", () => {
     expect(mainText(f, current)).toBe(mainText(f, first))
     expect(f.bodyCalls().length).toBe(0)
     expect(f.semanticWrites().length).toBe(0)
-    expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toEqual(original)
+    expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(original)
     f.clearCalls()
     const pinned = await f.run(
       targetSnapshot(parseTarget(fileRef(first.record.id, "ROUTER.md", first.snapshot_id))),
@@ -205,13 +206,13 @@ describe("shared Router snapshot integration", () => {
     const f = routerFixture()
     const first = await f.target()
     const damaged = {
-      ...decode(SnapshotSchema, f.json.get(`snapshots/${first.snapshot_id}.json`)),
+      ...decode(SnapshotSchema, f.json.get(artifactManifestKey(first.snapshot_id))),
       router_members: undefined,
       version_id: digest("damaged-router-version"),
     }
     damaged.snapshot_id = `s_${digest(selectionSnapshotIdentityInput(damaged))}`
     const damagedId = damaged.snapshot_id
-    f.json.set(`snapshots/${damagedId}.json`, damaged)
+    f.json.set(artifactManifestKey(damagedId), damaged)
     for (const [key, value] of f.json)
       if (key.startsWith("cache/latest/")) {
         property(value).snapshot_id = damagedId
@@ -230,6 +231,6 @@ describe("shared Router snapshot integration", () => {
     expect(f.calls.length).toBeGreaterThan(0)
     expect(f.bodyCalls().length).toBe(0)
     expect(f.semanticWrites().length).toBe(0)
-    expect(property(f.json.get(`snapshots/${damagedId}.json`)).router_members).toBeUndefined()
+    expect(property(f.json.get(artifactManifestKey(damagedId))).router_members).toBeUndefined()
   })
 })

@@ -1,19 +1,19 @@
 import { Clock, Context, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 
+import { SkillsError } from "@notion-skills-cli/core"
 import {
-  Notion,
-  SkillsError,
   listViews,
   exportSkill,
   listSkill,
   readSkill,
   resolveSkillRef,
-} from "@notion-skills-cli/core"
+  listSkills,
+} from "./consumer-command-operations.ts"
+import { commandMetrics } from "./command-metrics.ts"
 
 import { defineCommand, withConstraints } from "../../core/src/command-schema.ts"
 import { fail } from "../../core/src/model.ts"
-import { listSkills } from "../../core/src/catalog-consumption.ts"
 import { contentSearch } from "./sdk.ts"
 
 import {
@@ -39,7 +39,7 @@ function measuredOutput<A extends object>(value: A, enabled: boolean, startedAt:
     return {
       ...value,
       elapsed_ms: (yield* Clock.currentTimeMillis) - startedAt,
-      request_metrics: (yield* Notion).requestMetrics?.(),
+      request_metrics: yield* commandMetrics,
     }
   })
 }

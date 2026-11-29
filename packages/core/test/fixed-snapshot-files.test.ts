@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Crypto, Effect, FileSystem, Path } from "effect"
 import { HttpClient } from "effect/http"
@@ -80,7 +81,7 @@ describe("fixed snapshot selected files", () => {
   test("targetSnapshot keeps its public metadata shape without selected byte payloads", async () => {
     const f = await fixture()
     const selected = f.file("references/1.md")
-    const expected = decode(SnapshotSchema, f.json.get(`snapshots/${f.snapshot.snapshot_id}.json`))
+    const expected = decode(SnapshotSchema, f.json.get(artifactManifestKey(f.snapshot.snapshot_id)))
     const result = await f.run(
       targetSnapshot(parseTarget(f.ref(selected.path)), { offline: true }, "target"),
     )
@@ -95,25 +96,25 @@ describe("fixed snapshot selected files", () => {
         loaded: false,
       },
     })
-    expect(f.objectReads.get(`objects/${selected.sha256}`)).toBe(1)
+    expect(f.objectReads.get(artifactFileKey(f.snapshot.snapshot_id, selected.path))).toBe(1)
   })
 
   test("fixed scalar main text and output each read only their one selected object", async () => {
     for (const output of [undefined, "/memory/main.md"]) {
       const f = await fixture()
       const main = f.file(f.snapshot.entrypoint)
-      const expected = f.objects.get(`objects/${main.sha256}`)
+      const expected = f.objects.get(artifactFileKey(f.snapshot.snapshot_id, main.path))
       if (expected === undefined) throw new Error("Expected main fixture bytes")
-      f.objects.delete(`objects/${f.file("references/1.md").sha256}`)
+      f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, "references/1.md"))
       const result = await f.run(readSkill(f.ref(), { offline: true, output }))
       expect(result.path).toBe(main.path)
       if ("content" in result) expect([...encode(result.content)]).toEqual([...expected])
-      else {
+      else if ("output" in result) {
         expect(f.outputs.get(result.output)).toEqual(expected)
         expect(result.sha256).toBe(main.sha256)
         expect(result.entrypoint_sha256).toBe(main.sha256)
       }
-      expect([...f.objectReads]).toEqual([[`objects/${main.sha256}`, 1]])
+      expect([...f.objectReads]).toEqual([[artifactFileKey(f.snapshot.snapshot_id, main.path), 1]])
       expect(f.calls).toHaveLength(0)
     }
   })
@@ -121,7 +122,7 @@ describe("fixed snapshot selected files", () => {
   test("each fixed scalar call rereads the object and rejects damage after an earlier success", async () => {
     const f = await fixture()
     const selected = f.file("references/1.md"),
-      key = `objects/${selected.sha256}`
+      key = artifactFileKey(f.snapshot.snapshot_id, selected.path)
     for (const output of ["/memory/first", "/memory/second"])
       await f.run(readSkill(f.ref(selected.path), { offline: true, output }))
     expect([...f.objectReads]).toEqual([[key, 2]])
@@ -144,9 +145,11 @@ describe("fixed snapshot selected files", () => {
     )
     expect(result.path).toBe(file.path)
     expect(relative.outputs.get("/memory/relative")).toEqual(
-      relative.objects.get(`objects/${file.sha256}`),
+      relative.objects.get(artifactFileKey(relative.snapshot.snapshot_id, file.path)),
     )
-    expect([...relative.objectReads]).toEqual([[`objects/${file.sha256}`, 1]])
+    expect([...relative.objectReads]).toEqual([
+      [artifactFileKey(relative.snapshot.snapshot_id, file.path), 1],
+    ])
     expect(relative.calls).toHaveLength(0)
   })
 
@@ -156,7 +159,7 @@ describe("fixed snapshot selected files", () => {
       const receipts = [...f.json].filter(([key]) => key.startsWith("cache/latest/"))
       expect(receipts).toHaveLength(1)
       expect(property(receipts[0]?.[1]).snapshot_id).toBe(f.snapshot.snapshot_id)
-      f.json.delete(`snapshots/${f.snapshot.snapshot_id}.json`)
+      f.json.delete(artifactManifestKey(f.snapshot.snapshot_id))
       const error = await f.run(
         Effect.flip(readSkill(f.ref("references/1.md"), { offline, output: "/memory/rejected" })),
       )
@@ -208,8 +211,8 @@ describe("fixed snapshot selected files", () => {
       version_id: version,
       snapshot_id: snapshotId,
     })
-    f.objects.set(`objects/${hash}`, bytes)
-    f.json.set(`snapshots/${snapshotId}.json`, historical)
+    f.objects.set(artifactFileKey(snapshotId, "mounted/README.md"), bytes)
+    f.json.set(artifactManifestKey(snapshotId), historical)
     for (const [key, value] of f.json)
       if (key.startsWith("cache/latest/")) {
         const observation = property(value)
@@ -232,8 +235,8 @@ describe("fixed snapshot selected files", () => {
     expect(result.source).toBe("notion")
     expect(result.snapshot_id).toBe(f.snapshot.snapshot_id)
     expect(f.calls.length).toBeGreaterThan(0)
-    expect(f.objectReads.has(`objects/${hash}`)).toBe(false)
-    expect(f.json.get(`snapshots/${snapshotId}.json`)).toEqual(historical)
+    expect(f.objectReads.has(artifactFileKey(snapshotId, "mounted/README.md"))).toBe(false)
+    expect(f.json.get(artifactManifestKey(snapshotId))).toEqual(historical)
   })
 
   for (const fileCount of [3, 101])
@@ -241,12 +244,15 @@ describe("fixed snapshot selected files", () => {
       const f = await fixture(fileCount)
       const main = f.file(f.snapshot.entrypoint)
       expect(f.snapshot.files).toHaveLength(fileCount)
-      f.objects.delete("objects/" + f.file("references/1.md").sha256)
-      f.objects.set("objects/" + f.file("references/2.md").sha256, encode("corrupt unselected"))
-      const before = structuredClone(f.json.get("snapshots/" + f.snapshot.snapshot_id + ".json"))
+      f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, "references/1.md"))
+      f.objects.set(
+        artifactFileKey(f.snapshot.snapshot_id, "references/2.md"),
+        encode("corrupt unselected"),
+      )
+      const before = structuredClone(f.json.get(artifactManifestKey(f.snapshot.snapshot_id)))
       const result = await f.run(
         consume({
-          version: 1,
+          version: 2,
           targets: [f.ref()],
           purpose: "inspect",
           freshness: { policy: "offline" },
@@ -259,9 +265,11 @@ describe("fixed snapshot selected files", () => {
         status: "entry_ready",
         paths: [f.snapshot.entrypoint],
       })
-      expect([...f.objectReads.keys()]).toEqual(["objects/" + main.sha256])
-      expect(f.jsonReads.get("snapshots/" + f.snapshot.snapshot_id + ".json")).toBe(1)
-      expect(f.json.get("snapshots/" + f.snapshot.snapshot_id + ".json")).toEqual(before)
+      expect([...f.objectReads.keys()]).toEqual([
+        artifactFileKey(f.snapshot.snapshot_id, main.path),
+      ])
+      expect(f.jsonReads.get(artifactManifestKey(f.snapshot.snapshot_id))).toBe(1)
+      expect(f.json.get(artifactManifestKey(f.snapshot.snapshot_id))).toEqual(before)
       expect(f.calls).toHaveLength(0)
       for (const [path, code] of [
         ["references/1.md", "SNAPSHOT_MISSING"],
@@ -270,7 +278,7 @@ describe("fixed snapshot selected files", () => {
         f.objectReads.clear()
         const error = await f.run(Effect.flip(readSkill(f.ref(path), { offline: true })))
         expect(error.code).toBe(code)
-        expect([...f.objectReads.keys()]).toEqual(["objects/" + f.file(path).sha256])
+        expect([...f.objectReads.keys()]).toEqual([artifactFileKey(f.snapshot.snapshot_id, path)])
         expect(f.calls).toHaveLength(0)
       }
     })
@@ -293,28 +301,33 @@ describe("fixed snapshot selected files", () => {
   test("a fixed resource read ignores unrelated main or resource cache damage", async () => {
     const f = await fixture()
     const selected = f.file("references/1.md")
-    const expected = f.objects.get("objects/" + selected.sha256)
+    const expected = f.objects.get(artifactFileKey(f.snapshot.snapshot_id, selected.path))
     if (expected === undefined) throw new Error("Expected selected fixture bytes")
-    f.objects.set("objects/" + f.file(f.snapshot.entrypoint).sha256, encode("corrupt main"))
-    f.objects.delete("objects/" + f.file("references/2.md").sha256)
+    f.objects.set(
+      artifactFileKey(f.snapshot.snapshot_id, f.snapshot.entrypoint),
+      encode("corrupt main"),
+    )
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, "references/2.md"))
     const result = await f.run(readSkill(f.ref(selected.path), { offline: true }))
     if (!("content" in result)) throw new Error("Expected text result")
     expect([...new TextEncoder().encode(result.content)]).toEqual([...expected])
     expect(result.materialization?.materialized_paths).toEqual([selected.path])
-    expect([...f.objectReads.keys()]).toEqual(["objects/" + selected.sha256])
-    expect(f.objectReads.get("objects/" + selected.sha256)).toBe(1)
+    expect([...f.objectReads.keys()]).toEqual([
+      artifactFileKey(f.snapshot.snapshot_id, selected.path),
+    ])
+    expect(f.objectReads.get(artifactFileKey(f.snapshot.snapshot_id, selected.path))).toBe(1)
     expect(f.calls).toHaveLength(0)
-    expect(result).not.toHaveProperty("sha256")
-    expect(result).not.toHaveProperty("entrypoint_sha256")
+    expect(result).toHaveProperty("sha256", selected.sha256)
+    expect(result).toHaveProperty("entrypoint_sha256", f.file(f.snapshot.entrypoint).sha256)
   })
 
   test("fixed output proves the selected bytes and independent owner without acquiring the main", async () => {
     const f = await fixture()
     const selected = f.file("references/1.md")
     const main = f.file(f.snapshot.entrypoint)
-    const expected = f.objects.get("objects/" + selected.sha256)
-    f.objects.delete("objects/" + main.sha256)
-    f.objects.delete("objects/" + f.file("references/2.md").sha256)
+    const expected = f.objects.get(artifactFileKey(f.snapshot.snapshot_id, selected.path))
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, main.path))
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, "references/2.md"))
     const result = await f.run(
       readSkill(f.ref(selected.path), { offline: true, output: "/memory/selected.bin" }),
     )
@@ -328,8 +341,10 @@ describe("fixed snapshot selected files", () => {
     })
     expect(result).not.toHaveProperty("content")
     expect(f.outputs.get("/memory/selected.bin")).toEqual(expected)
-    expect([...f.objectReads.keys()]).toEqual(["objects/" + selected.sha256])
-    expect(f.objectReads.get("objects/" + selected.sha256)).toBe(1)
+    expect([...f.objectReads.keys()]).toEqual([
+      artifactFileKey(f.snapshot.snapshot_id, selected.path),
+    ])
+    expect(f.objectReads.get(artifactFileKey(f.snapshot.snapshot_id, selected.path))).toBe(1)
     expect(f.calls).toHaveLength(0)
   })
 
@@ -341,7 +356,7 @@ describe("fixed snapshot selected files", () => {
       const f = await fixture(2, body)
       const selected = f.file("references/1.md")
       const main = f.file(f.snapshot.entrypoint)
-      f.objects.delete("objects/" + main.sha256)
+      f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, main.path))
       const result = await f.run(
         readSkill(f.ref(selected.path), { offline: true, output: "/memory/resource.bin" }),
       )
@@ -354,8 +369,10 @@ describe("fixed snapshot selected files", () => {
       if (output === undefined) throw new Error("Expected scalar output")
       expect(output.byteLength).toBe(selected.bytes)
       expect(digest(output)).toBe(selected.sha256)
-      expect([...f.objectReads.keys()]).toEqual(["objects/" + selected.sha256])
-      expect(f.objectReads.get("objects/" + selected.sha256)).toBe(1)
+      expect([...f.objectReads.keys()]).toEqual([
+        artifactFileKey(f.snapshot.snapshot_id, selected.path),
+      ])
+      expect(f.objectReads.get(artifactFileKey(f.snapshot.snapshot_id, selected.path))).toBe(1)
       expect(f.calls).toHaveLength(0)
     })
   }
@@ -367,7 +384,7 @@ describe("fixed snapshot selected files", () => {
     const selected = { ...original, bytes: bytes.byteLength, sha256: digest(bytes) }
     const prepared = await f.run(prepareCurrentSharedResource(bytes, selected.mode ?? "100644"))
     const version = digest(JSON.stringify(["large-scalar-object", selected]))
-    const snapshotId = `s_${digest(JSON.stringify([f.snapshot.scope, f.snapshot.record.id, version]))}`
+    const snapshotId = `s_${digest(selectionSnapshotIdentityInput({ ...f.snapshot, version_id: version }))}`
     const snapshot = decode(SnapshotSchema, {
       ...f.snapshot,
       files: f.snapshot.files.map((file) => (file.path === selected.path ? selected : file)),
@@ -382,10 +399,10 @@ describe("fixed snapshot selected files", () => {
       version_id: version,
       snapshot_id: snapshotId,
     })
-    f.json.set(`snapshots/${snapshotId}.json`, snapshot)
-    f.objects.set(`objects/${selected.sha256}`, bytes)
+    f.json.set(artifactManifestKey(snapshotId), snapshot)
+    f.objects.set(artifactFileKey(snapshotId, selected.path), bytes)
     const main = f.file(f.snapshot.entrypoint)
-    f.objects.delete(`objects/${main.sha256}`)
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, main.path))
     const ref = fileRef(snapshot.record.id, selected.path, snapshotId)
     const result = await f.run(readSkill(ref, { offline: true, output: "/memory/large.bin" }))
     expect(result).toMatchObject({
@@ -397,17 +414,20 @@ describe("fixed snapshot selected files", () => {
     if (output === undefined) throw new Error("Expected large scalar output")
     expect(output.byteLength).toBe(selected.bytes)
     expect(digest(output)).toBe(selected.sha256)
-    expect([...f.objectReads.keys()]).toEqual([`objects/${selected.sha256}`])
-    expect(f.objectReads.get(`objects/${selected.sha256}`)).toBe(1)
+    expect([...f.objectReads.keys()]).toEqual([artifactFileKey(snapshotId, selected.path)])
+    expect(f.objectReads.get(artifactFileKey(snapshotId, selected.path))).toBe(1)
     expect(f.calls).toHaveLength(0)
   })
 
   test("a missing selected native object requires current reselection without remote history recovery", async () => {
     const f = await fixture()
     const main = f.file(f.snapshot.entrypoint)
-    f.objects.delete("objects/" + main.sha256)
-    f.objects.delete("objects/" + f.file("references/1.md").sha256)
-    f.objects.set("objects/" + f.file("references/2.md").sha256, encode("corrupt unselected"))
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, main.path))
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, "references/1.md"))
+    f.objects.set(
+      artifactFileKey(f.snapshot.snapshot_id, "references/2.md"),
+      encode("corrupt unselected"),
+    )
     const error = await f.run(
       Effect.flip(
         targetSnapshot(parseTarget(f.ref()), { library: library.library_id }, "entrypoint"),
@@ -423,7 +443,7 @@ describe("fixed snapshot selected files", () => {
       next: "reselect_current",
       paths: [f.snapshot.entrypoint],
     })
-    expect([...f.objectReads.keys()]).toEqual(["objects/" + main.sha256])
+    expect([...f.objectReads.keys()]).toEqual([artifactFileKey(f.snapshot.snapshot_id, main.path)])
     expect(f.calls).toHaveLength(0)
   })
 
@@ -484,7 +504,9 @@ describe("fixed snapshot selected files", () => {
 
   test("missing or corrupt fixed main bytes never fall back to the current body", async () => {
     const missing = await fixture()
-    missing.objects.delete("objects/" + missing.file(missing.snapshot.entrypoint).sha256)
+    missing.objects.delete(
+      artifactFileKey(missing.snapshot.snapshot_id, missing.snapshot.entrypoint),
+    )
     missing.bodies.set(missing.main.id, "The changed current body is not the selected body.")
     for (const offline of [false, true]) {
       const error = await missing.run(
@@ -495,7 +517,7 @@ describe("fixed snapshot selected files", () => {
     expect(missing.calls).toHaveLength(0)
     const corrupt = await fixture()
     corrupt.objects.set(
-      "objects/" + corrupt.file(corrupt.snapshot.entrypoint).sha256,
+      artifactFileKey(corrupt.snapshot.snapshot_id, corrupt.snapshot.entrypoint),
       encode("wrong fixed main"),
     )
     const error = await corrupt.run(
@@ -508,7 +530,6 @@ describe("fixed snapshot selected files", () => {
       scope: corrupt.snapshot.scope,
       target: corrupt.snapshot.record.id,
       path: corrupt.snapshot.entrypoint,
-      expected_sha256: corrupt.file(corrupt.snapshot.entrypoint).sha256,
     })
     expect(corrupt.calls).toHaveLength(0)
   })
@@ -521,20 +542,23 @@ describe("fixed snapshot selected files", () => {
         file.path === "references/2.md" ? { ...file, path: "references/1.md" } : file,
       ),
     })
-    f.json.set(`snapshots/${f.snapshot.snapshot_id}.json`, changed)
-    f.objects.delete("objects/" + f.file(f.snapshot.entrypoint).sha256)
+    f.json.set(artifactManifestKey(f.snapshot.snapshot_id), changed)
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, f.snapshot.entrypoint))
     const error = await f.run(
       Effect.flip(targetSnapshot(parseTarget(f.ref()), { offline: true }, "entrypoint")),
     )
     expect(error.code).toBe("STATE_CORRUPT")
     expect(f.objectReads.size).toBe(0)
     expect(f.calls).toHaveLength(0)
-    expect(f.json.get(`snapshots/${f.snapshot.snapshot_id}.json`)).toEqual(changed)
+    expect(f.json.get(artifactManifestKey(f.snapshot.snapshot_id))).toEqual(changed)
   })
 
   test("full reads still reject a corrupt unselected object that an entrypoint read can skip", async () => {
     const f = await fixture()
-    f.objects.set("objects/" + f.file("references/2.md").sha256, encode("wrong resource"))
+    f.objects.set(
+      artifactFileKey(f.snapshot.snapshot_id, "references/2.md"),
+      encode("wrong resource"),
+    )
     const entry = await f.run(targetSnapshot(parseTarget(f.ref()), { offline: true }, "entrypoint"))
     expect(entry.materialization?.local_files_ready).toBe(false)
     const error = await f.run(Effect.flip(targetSnapshot(parseTarget(f.ref()), { offline: true })))
@@ -550,9 +574,9 @@ describe("fixed snapshot selected files", () => {
     expect(current.version_id).toBe(f.snapshot.version_id)
     f.clearCalls()
     const before = structuredClone([...f.json].filter(([key]) => key.startsWith("cache/latest/")))
-    f.objects.delete("objects/" + f.file("references/1.md").sha256)
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, "references/1.md"))
     f.objects.set(
-      "objects/" + f.file("references/2.md").sha256,
+      artifactFileKey(f.snapshot.snapshot_id, "references/2.md"),
       encode("wrong unselected resource"),
     )
     const target = parseTarget(fileRef(f.snapshot.record.id, f.snapshot.entrypoint))
@@ -562,7 +586,9 @@ describe("fixed snapshot selected files", () => {
     expect(entry.record.default_context).toBe(!f.snapshot.record.default_context)
     expect(entry.materialization?.materialized_paths).toEqual([f.snapshot.entrypoint])
     expect(entry.materialization?.local_files_ready).toBe(false)
-    expect([...f.objectReads.keys()]).toEqual(["objects/" + f.file(f.snapshot.entrypoint).sha256])
+    expect([...f.objectReads.keys()]).toEqual([
+      artifactFileKey(current.snapshot_id, f.snapshot.entrypoint),
+    ])
     f.objectReads.clear()
     const listed = await f.run(targetSnapshot(target, {}, "manifest"))
     expect(listed.materialization?.materialized_paths).toEqual([])
@@ -574,17 +600,21 @@ describe("fixed snapshot selected files", () => {
   test("a current missing selected object may refresh while a corrupt selected object fails locally", async () => {
     const missing = await fixture()
     const current = parseTarget(fileRef(missing.snapshot.record.id, missing.snapshot.entrypoint))
-    missing.objects.delete("objects/" + missing.file(missing.snapshot.entrypoint).sha256)
+    missing.objects.delete(
+      artifactFileKey(missing.snapshot.snapshot_id, missing.snapshot.entrypoint),
+    )
     const restored = await missing.run(targetSnapshot(current, {}, "entrypoint"))
     expect(restored.source).toBe("notion")
     expect(restored.snapshot_id).toBe(missing.snapshot.snapshot_id)
     expect(missing.calls.length).toBeGreaterThan(0)
-    expect(missing.objects.has("objects/" + missing.file(missing.snapshot.entrypoint).sha256)).toBe(
-      true,
-    )
+    expect(
+      missing.objects.has(
+        artifactFileKey(missing.snapshot.snapshot_id, missing.snapshot.entrypoint),
+      ),
+    ).toBe(true)
     const corrupt = await fixture()
     corrupt.objects.set(
-      "objects/" + corrupt.file(corrupt.snapshot.entrypoint).sha256,
+      artifactFileKey(corrupt.snapshot.snapshot_id, corrupt.snapshot.entrypoint),
       encode("wrong current main"),
     )
     const error = await corrupt.run(Effect.flip(targetSnapshot(current, {}, "entrypoint")))

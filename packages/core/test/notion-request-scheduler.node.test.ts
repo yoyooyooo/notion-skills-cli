@@ -50,6 +50,56 @@ function withSchedulers<A>(
   ).pipe(Effect.provide(NodeServices.layer))
 }
 
+test("an incompatible queue requires explicit cutover without clearing waiters or cooldown", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "notion-request-cutover-" })
+        const directory = yield* fs.realPath(temporary)
+        const filename = join(directory, "notion-requests.sqlite")
+        yield* Effect.sync(() => {
+          const db = new DatabaseSync(filename)
+          try {
+            db.exec(
+              "CREATE TABLE request_schedule (credential TEXT PRIMARY KEY, next_start_ms REAL NOT NULL, cooldown_until_ms REAL NOT NULL)",
+            )
+            db.exec(
+              "CREATE TABLE request_waiters (id TEXT PRIMARY KEY, lane TEXT NOT NULL, priority INTEGER NOT NULL, created_ms REAL NOT NULL, lease_until_ms REAL NOT NULL, network_blocked INTEGER NOT NULL DEFAULT 0)",
+            )
+            db.prepare("INSERT INTO request_schedule VALUES (?, ?, ?)").run(credential, 4000, 9000)
+            db.prepare("INSERT INTO request_waiters VALUES (?, ?, ?, ?, ?, ?)").run(
+              "active",
+              "same-scope",
+              0,
+              1000,
+              8000,
+              0,
+            )
+          } finally {
+            db.close()
+          }
+        })
+        const result = yield* makeSqliteRequestScheduler(directory).pipe(Effect.result)
+        expect(result._tag === "Failure" && result.failure.code).toBe("STATE_CUTOVER_REQUIRED")
+        yield* Effect.sync(() => {
+          const db = new DatabaseSync(filename, { readOnly: true })
+          try {
+            expect(
+              db.prepare("SELECT next_start_ms,cooldown_until_ms FROM request_schedule").get(),
+            ).toMatchObject({ next_start_ms: 4000, cooldown_until_ms: 9000 })
+            expect(db.prepare("SELECT id,lease_until_ms FROM request_waiters").all()).toEqual([
+              { id: "active", lease_until_ms: 8000 },
+            ])
+          } finally {
+            db.close()
+          }
+        })
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
 test("independent SQLite scheduler instances admit only one shared credential per interval", async () => {
   await Effect.runPromise(
     withSchedulers(({ first, second, clock, sleeps }) =>
@@ -335,80 +385,21 @@ test("queue budget expires while every network permit is occupied and creates no
   )
 })
 
-test("old prefetch requests defer when a foreground owner arrives in another process queue", async () => {
-  await Effect.runPromise(
-    withSchedulers(({ first, second, clock, sleeps }) =>
-      Effect.gen(function* () {
-        yield* first.cooldown(credential, 31_000)
-        const prefetch = yield* Effect.forkChild(
-          first.acquire(credential, yield* deadline, { priority: "prefetch" }).pipe(Effect.result),
-          { startImmediately: true },
-        )
-        yield* Queue.take(sleeps)
-        yield* clock.adjust(30_000)
-        yield* Queue.takeAll(sleeps)
-        const foreground = yield* Effect.forkChild(
-          second
-            .acquire(credential, yield* deadline, { priority: "foreground" })
-            .pipe(Effect.andThen(Clock.currentTimeMillis)),
-          { startImmediately: true },
-        )
-        yield* Queue.take(sleeps)
-        yield* clock.adjust(1_000)
-        const result = yield* Fiber.join(prefetch)
-        expect(result._tag === "Failure" && result.failure.code).toBe("NOTION_PREFETCH_DEFERRED")
-        if (foreground.pollUnsafe() === undefined) yield* clock.adjust(25)
-        expect(yield* Fiber.join(foreground)).toBeLessThanOrEqual(31_025)
-      }),
-    ),
-  )
-})
-
-test("prefetch rate share adds no reservation or slower interval to foreground traffic", async () => {
-  await Effect.runPromise(
-    withSchedulers(({ first, second, clock, sleeps }) =>
-      Effect.gen(function* () {
-        yield* first.acquire(credential, yield* deadline, { priority: "prefetch", rateShare: 0.1 })
-        const foreground = yield* Effect.forkChild(
-          second.acquire(credential, yield* deadline, { priority: "foreground" }),
-          { startImmediately: true },
-        )
-        expect(yield* Queue.take(sleeps)).toBe(350)
-        yield* clock.adjust(350)
-        yield* Fiber.join(foreground)
-        const limited = yield* second
-          .acquire(credential, yield* deadline, {
-            priority: "prefetch",
-            rateShare: 0.1,
-            queueBudgetMs: 100,
-          })
-          .pipe(Effect.result)
-        expect(limited._tag === "Failure" && limited.failure.code).toBe("RATE_LIMITED")
-        yield* clock.adjust(3150)
-        yield* second.acquire(credential, yield* deadline, { priority: "prefetch", rateShare: 0.1 })
-        expect(yield* Clock.currentTimeMillis).toBe(3500)
-      }),
-    ),
-  )
-})
-
-test("an aged prefetch blocked on its own network capacity cannot block another process", async () => {
+test("an older request blocked on its own network capacity cannot block another process", async () => {
   await Effect.runPromise(
     withSchedulers(({ first, second, clock, sleeps }) =>
       Effect.gen(function* () {
         const permits = yield* Semaphore.make(0)
-        const prefetch = yield* Effect.forkChild(
-          first.withAdmission(credential, yield* deadline, permits, Effect.void, {
-            priority: "prefetch",
-          }),
+        const blocked = yield* Effect.forkChild(
+          first.withAdmission(credential, yield* deadline, permits, Effect.void),
           { startImmediately: true },
         )
         yield* Queue.take(sleeps)
         yield* clock.adjust(31_000)
-        yield* second.acquire(credential, yield* deadline, { priority: "foreground" })
+        yield* second.acquire(credential, yield* deadline)
         expect(yield* Clock.currentTimeMillis).toBe(31_000)
-        expect(prefetch.pollUnsafe()).toBeUndefined()
-        yield* Fiber.interrupt(prefetch)
+        expect(blocked.pollUnsafe()).toBeUndefined()
+        yield* Fiber.interrupt(blocked)
       }),
     ),
   )
