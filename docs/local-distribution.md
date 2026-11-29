@@ -47,14 +47,16 @@ selected main; pinned/fixed Sources do not advance their revision for this check
 The public SDK requires version 4, consumer contract 2 and resource-read contract
 2. It provides `readLocalView`, `readInstalled`, `consumeInstalled` and local
 instance references. These functions require no network or service.
-Ordinary fixed `readSkill`, `listSkill`, `readResources` and fixed CLI export also
-read the installed files directly, without a service RPC or an `offline` flag.
+Ordinary fixed `readSkill`, `listSkill`, `readResources`, same-owner
+`resolveReference` and fixed CLI export use the installed package directly,
+without a service RPC or an `offline` flag.
 Only declared missing file bytes request acquisition. A cross-member relative
 Source reference can explicitly request its current contribution map; local
 same-owner resolution keeps the selected artifact. Known denial, corruption and
 missing selection identity retain their errors. Explicit offline mode never
 requests either operation.
-Remote operations are service requests, with independent waiter cancellation.
+Remote operations are service requests. Cancelling a shared preparation wait
+does not cancel work accepted by the service.
 The service uses the core's existing acquisition, authorization and metrics
 logic. Its private direct-operation module is not a public client export.
 Management uses the existing Source manager and Dagu contract; the consumer
@@ -94,12 +96,37 @@ credential mismatch is explicit. There is no detached fallback owner.
 Consumer and management requests share the existing user request scheduler;
 choosing a different content Store does not create a new quota queue.
 
+The sole service wire format is version 2 at `/v2/consumer`. Its NDJSON frames
+bind the request ID, method, roots and protocol version. Foreground content
+search can receive authorization-open and authorization-close events before its
+one terminal result or error. The SDK presents the UI; the service retains the
+OAuth listener, credential commit and search. Closing that UI or disconnecting
+that search retires only its authorization waiter. Other search waiters and
+Default preparation continue under their existing owners. Old single-JSON
+responses are rejected. Search and resource-read deadlines preserve the original
+absolute time bound through service queuing; an expired resource request cannot
+start a fresh acquisition after leaving the queue.
+
 `status` and the latest 64 durable `results` identify the service run and include
-remote attempts, observed HTTP entity bytes, unknown byte counts, Source object
-and cat-file bytes, coalesced calls and errors. Source wire bytes remain unknown.
+Notion REST attempts, observed REST HTTP entity bytes, unknown byte counts,
+Source object and cat-file bytes, coalesced calls and errors. `http_accounting`
+marks OAuth and Notion MCP HTTP as unmetered by these counters; they use the
+existing MCP transport. A complete cost observation must include those requests
+from the daemon HTTP ledger rather than treating them as zero. Source wire bytes
+remain unknown.
 Background work is part of the cost of consumption. Local collection reports
 completion, retained paths or failure without hiding it behind a successful read.
 Body content, credentials and unbounded traces do not enter these summaries.
+
+`sync` returns the installed view and its separate `projection` observation.
+`status` and `results` expose the latest projection observations by Library and
+scope. A foreign entry leaves `state: "blocked"` with the exact conflict paths;
+a filesystem failure leaves `state: "failed"` with its error code. Both preserve
+the valid installed content and V. Moving the conflicting entry away and syncing
+again repairs S without reacquiring unchanged content. `retained` reports owned
+retired links that have not yet reached Trash. These observations are service
+diagnostics, never a second Default authority. A late observation cannot replace
+a newer projection attempt's diagnostics.
 
 ## References and retirement
 

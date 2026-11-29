@@ -97,6 +97,7 @@ test("local candidate miss and warm snapshot acquire no transport, scheduler, Vi
     await expect(stat(c.options.env.NTN_SKILLS_SCHEDULER_ROOT)).rejects.toMatchObject({
       code: "ENOENT",
     })
+    await c.source.startConsumer(c.options.env)
     const catalog = await listCatalog({ ...c.options, refresh: true })
     const before = c.source.requests.length
     const first = await readCandidateSnapshot(local)
@@ -134,6 +135,7 @@ test("local candidate miss and warm snapshot acquire no transport, scheduler, Vi
 test("unrelated stored identities cannot break a selected Library while its own corrupt observation still fails", async () => {
   const c = await controlled()
   try {
+    await c.source.startConsumer(c.options.env)
     const catalog = await listCatalog({ ...c.options, refresh: true })
     const before = await readCandidateSnapshot(c.options)
     const requests = c.source.requests.length
@@ -178,6 +180,7 @@ test("unrelated stored identities cannot break a selected Library while its own 
 test("partial refresh retains the last complete directory and exact rejections until complete-empty replacement", async () => {
   const c = await controlled()
   try {
+    await c.source.startConsumer(c.options.env)
     const first = await listCatalog({ ...c.options, refresh: true })
     const added = structuredClone(c.source.notion.skills[1])
     added.id = currentId(9900)
@@ -238,6 +241,7 @@ test("partial refresh retains the last complete directory and exact rejections u
 test("public exact and scope authorization rejections suppress stale candidates without changing other records", async () => {
   const c = await controlled()
   try {
+    await c.source.startConsumer(c.options.env)
     const catalog = await listCatalog({ ...c.options, refresh: true })
     const first = catalog.records.find((record) => record.name === "a")!
     c.source.setPhase("physical-denied", { denyCurrent: true })
@@ -293,6 +297,7 @@ test("public exact and scope authorization rejections suppress stale candidates 
 test("SQLite publication preserves complete facts through newer failure and rejects late old generations", async () => {
   const c = await controlled()
   try {
+    await c.source.startConsumer(c.options.env)
     const catalog = await listCatalog({ ...c.options, refresh: true })
     await runLocalRuntimeOperation(
       () =>
@@ -345,6 +350,7 @@ test("SQLite publication preserves complete facts through newer failure and reje
 test("local snapshot rejects corrupt cached identities without remote repair", async () => {
   const c = await controlled()
   try {
+    await c.source.startConsumer(c.options.env)
     const catalog = await listCatalog({ ...c.options, refresh: true })
     const requests = c.source.requests.length
     await runLocalRuntimeOperation(
@@ -380,6 +386,7 @@ test("local snapshot rejects corrupt cached identities without remote repair", a
 test("actual SDK Source discovery and local candidate snapshots share the registered SQLite cache domain", async () => {
   const c = await controlled()
   try {
+    await c.source.startConsumer(c.options.env)
     const catalog = await listCatalog({ ...c.options, refresh: true })
     expect(await discoverSourceMembers({ library: c.library.library_id }, c.options)).toMatchObject(
       { coverage: "complete", candidates: [], effects: { remote_writes: "none" } },
@@ -427,9 +434,10 @@ test("actual SDK Source discovery and local candidate snapshots share the regist
   }
 }, 30_000)
 
-test("versioned candidate slots preserve legacy readers and reject crossed address or scope", async () => {
+test("one current candidate slot rejects crossed address, scope and protocol version", async () => {
   const c = await controlled()
   try {
+    await c.source.startConsumer(c.options.env)
     const catalog = await listCatalog({ ...c.options, refresh: true })
     const candidate = {
       type: "source_member" as const,
@@ -441,20 +449,20 @@ test("versioned candidate slots preserve legacy readers and reject crossed addre
       registration_digest: "a".repeat(64),
       name: "Patched",
       alias: "patched",
-      description: "Legacy transformation",
+      description: "Unsupported member transformation",
       enabled: true,
       readiness: "materializable" as const,
     }
-    const legacyKey = `cache/source-members/${catalog.scope}/${c.library.library_id}.json`
+    const otherLibraryKey = sourceMemberCacheKey(catalog.scope, currentId(999))
     const currentKey = sourceMemberCacheKey(catalog.scope, c.library.library_id)
-    const legacy = {
+    const unsupported = {
       version: 1,
       library_id: c.library.library_id,
       scope: catalog.scope,
       candidates: [candidate],
     }
     const current = {
-      ...legacy,
+      ...unsupported,
       version: 2,
       candidates: [
         { ...candidate, readiness: "blocked", reason: "CURRENT_SOURCE_WRITE_UNSUPPORTED" },
@@ -465,12 +473,7 @@ test("versioned candidate slots preserve legacy readers and reject crossed addre
         () => Effect.flatMap(Store, (store) => store.writeJson(key, value)),
         c.options,
       )
-    await write(legacyKey, legacy)
     const requests = c.source.requests.length
-    expect(await readCandidateSnapshot(c.options)).toMatchObject({
-      kind: "snapshot",
-      source_members: [],
-    })
     await write(currentKey, current)
     expect(await readCandidateSnapshot(c.options)).toMatchObject({
       kind: "snapshot",
@@ -489,17 +492,21 @@ test("versioned candidate slots preserve legacy readers and reject crossed addre
               .get(key)?.payload,
           ),
         )
-      expect(persisted(legacyKey)).toEqual(legacy)
       expect(persisted(currentKey)).toEqual(current)
     } finally {
       database.close()
     }
     for (const [key, value] of [
-      [legacyKey, current],
-      [currentKey, legacy],
+      [otherLibraryKey, current],
       [currentKey, { ...current, scope: "b".repeat(64) }],
     ] as const)
       await expect(write(key, value)).rejects.toMatchObject({ code: "STATE_CONFLICT" })
+    await expect(
+      write(currentKey.replace(/\.v2\.json$/, ".json"), unsupported),
+    ).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+    })
+    await expect(write(currentKey, unsupported)).rejects.toMatchObject({ code: "STATE_CORRUPT" })
     await expect(write(currentKey, { ...current, version: 3 })).rejects.toMatchObject({
       code: "STATE_CORRUPT",
     })

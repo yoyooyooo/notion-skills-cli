@@ -322,6 +322,7 @@ async function fixture(name: string, memberPatch = false, administration = false
   }
   const library = facts.sample.notion.library
   await sdk.selectLibrary({ library: library.library_id, cwd: out, env })
+  await service.startConsumer(env, { entrypoint: cli, node: runtime })
   const lookup = (query: string) =>
     sdk.discoverSourceMembers(
       { library: library.library_id, source_id: facts.source_id, query },
@@ -394,6 +395,7 @@ async function fixture(name: string, memberPatch = false, administration = false
         NTN_SKILLS_HOME: roots.home,
         NTN_SKILLS_CONFIG_HOME: roots.config_home,
         NTN_SKILLS_CACHE_HOME: roots.cache_home,
+        NTN_SKILLS_SCHEDULER_ROOT: scheduler,
       },
       stdio: ["pipe", "pipe", "pipe"],
     })
@@ -567,7 +569,7 @@ async function fixture(name: string, memberPatch = false, administration = false
   }
 }
 
-test("fixed manager separates patched members, old candidate caches and unrelated Source write policies", async () => {
+test("fixed manager revalidates stale candidates and separates unrelated Source write policies", async () => {
   const f = await fixture("member-write-capability", true)
   const controls = { cwd: f.out, env: f.env }
   try {
@@ -580,37 +582,27 @@ test("fixed manager separates patched members, old candidate caches and unrelate
       ...controls,
       refresh: true,
     })
-    const legacy = { ...f.candidate, readiness: "materializable" as const }
-    delete legacy.reason
-    const stale = {
-      ...legacy,
-      member_key: "skills/old-unobserved",
-      expected_skill_id: "old-unobserved",
-      alias: "old-unobserved",
-      name: "old-unobserved",
-    }
+    const staleCandidate = { ...f.candidate, readiness: "materializable" as const }
+    delete staleCandidate.reason
     const key = sourceMemberCacheKey(catalog.scope, f.library.library_id)
-    const legacyKey = `cache/source-members/${catalog.scope}/${f.library.library_id}.json`
-    const legacyPayload = {
-      version: 1,
+    const stalePayload = {
+      version: 2,
       library_id: f.library.library_id,
       scope: catalog.scope,
-      candidates: [legacy, stale],
+      candidates: [staleCandidate],
     }
     await runLocalRuntimeOperation(
       () =>
         Effect.gen(function* () {
           const store = yield* Store
-          // The initial SDK lookup established the exact candidate identity.
-          // Construct the controlled upgrade starting state: only its v1 slot.
-          yield* store.retireKeys([key])
-          yield* store.writeJson(legacyKey, legacyPayload)
+          // Cached discovery can predate a current Source capability change.
+          yield* store.writeJson(key, stalePayload)
         }),
       controls,
     )
     const beforeLocal = f.service.requests.length
     const old = await sdk.readCandidateSnapshot({ library: f.library.library_id, ...controls })
-    expect.soft(old).toMatchObject({ kind: "snapshot", source_members: [] })
+    expect.soft(old).toMatchObject({ kind: "snapshot", source_members: stalePayload.candidates })
     expect(f.service.requests).toHaveLength(beforeLocal)
     const fresh = await f.lookup(f.facts.members[0].name)
     expect
@@ -644,10 +636,6 @@ test("fixed manager separates patched members, old candidate caches and unrelate
       assert.ok(row)
       cached = JSON.parse(String(row.payload))
       expect.soft(cached).toMatchObject({ version: 2, candidates: fresh.candidates })
-      const retained = database
-        .prepare("SELECT payload FROM shared_local_records WHERE key = ?")
-        .get(legacyKey)
-      expect(JSON.parse(String(retained?.payload))).toEqual(legacyPayload)
     } finally {
       database.close()
     }
@@ -689,9 +677,10 @@ test("fixed manager separates patched members, old candidate caches and unrelate
           .sort(),
       )
       const read = await sdk.consume(
-        { version: 1, purpose: "use", targets: [receipt.records[0]!.id] },
+        { version: 2, purpose: "use", targets: [receipt.records[0]!.id] },
         { ...controls, library: f.library.library_id },
       )
+      await save(join(f.out, label + "-consumption.json"), read)
       expect(read.status).toBe("ready")
       if (read.status !== "ready") throw new Error("The unpatched member was not consumable")
       const main = f.facts.members[index].files.find(
@@ -979,6 +968,7 @@ test("bound public Source administration uses the fixed writer for takeover, app
       NTN_SKILLS_HOME: f.roots.home,
       NTN_SKILLS_CONFIG_HOME: f.roots.config_home,
       NTN_SKILLS_CACHE_HOME: f.roots.cache_home,
+      NTN_SKILLS_SCHEDULER_ROOT: f.env.NTN_SKILLS_SCHEDULER_ROOT,
     }
     await writeFile(
       wrapper,
