@@ -18,18 +18,18 @@
     "packages/core/src/shared-current-member-discovery.ts": "1d7f1b4725dfc624824bef5b9a9d8a1d8ca0b61b5a1e646d5796b2233789e8f5",
     "packages/core/src/shared-current-operation.ts": "6b7d47b181d5a55e77469f39c378802c70ad3f7cbcf9d2bcb48fd8fcc4d45b32",
     "packages/core/src/shared-current-skill-target.ts": "ec60a8976411bd19adb1d8c879cef0274f46d7b149b9641f748afaa69460d114",
-    "packages/core/src/shared-current-write.ts": "3b9984c7b39ae3fa21dc3228c58c3db7861013a078bff84c512a540fedb5f4e8",
+    "packages/core/src/shared-current-write.ts": "48538ac66ba072570aa028fef1efabe2c916d07ef6d9e78ce73938ed43aef84a",
     "packages/core/src/shared-source-references.ts": "d326dc74a1b97dd5c97e8164201dc3bfb2dad5bcf78e5c9ada9621c8f9e40399",
     "packages/core/src/skill-ref.ts": "638de57b0cad8904769e16dc421577ab47f356fa8449c2dab123993898cb367e",
-    "packages/core/src/snapshot.ts": "430cbded058870a1297999b4c4cb577ff5c23b4f39aea4364b562e6169071552",
+    "packages/core/src/snapshot.ts": "253448e98257e9c74e40c2b6523e373ed16e9b0f3d94b154fecda0f504d9fff2",
     "packages/core/test/shared-current-import-plan.test.ts": "07d683662216ed09e8cb274cdb8f7cf4cbaf8afa048fb140d3bfe5ebc86b1730",
     "packages/core/test/shared-current-member-discovery.test.ts": "5a2414badcd01914a5d25b3445629d6d0aa6ea488b71b086a007f128a0971e19",
     "packages/core/test/shared-current-operation.test.ts": "658c02198ad05a8194e17be272e21545ffaaa26f66d5c635c0c43ca0fcd93bcd",
     "packages/core/test/shared-current-relative.test.ts": "354b8b120d87a95fb1c7598b65b9591b91bf2eb2015015d83a2dadd0b0a33263",
     "packages/core/test/shared-source-references.test.ts": "bfa32574f86f5a7a1063169ec3d1d70d3d225a16edd96b462d9538bbc2f527cf",
     "packages/core/test/skill-ref.test.ts": "c4ae7d881f7f617c61e3c7386deb35e29e58a20b1a771ff0e091df0b6db30068",
-    "packages/core/test/skill-reference-guards.test.ts": "060982d502d1b8fc10298ec41196e44355e11192fe2e635c8e1b39b62640bb40",
-    "packages/core/test/sqlite-state.node.test.ts": "524c54c3b3586c0159af322f3128856f6d5a313c06c36914104e58b05a87c782",
+    "packages/core/test/skill-reference-guards.test.ts": "66bdaa6e9e7976706632b7f836ac5ef3fb7eb6b5ef050091e194d2e21f036afe",
+    "packages/core/test/sqlite-state.node.test.ts": "9f4f1f96f2f3518d22fc38e7c005b1d4a2a551f38a9662dad8277852528f8fae",
     "verification/models/skill-reference/mutations.json": "de0d278cd75cc08f3f115ec2a28d63bc963afa8dcfbe5c4fe0697462ae6db109",
     "packages/core/src/catalog.ts": "584e50752a44709602fec7c99c423c387ce52db82bd66d321cf17fea4d74667f",
     "packages/core/src/library-selection.ts": "e1cff08feed83b3479566c1a47108d0126552c4bfbb72f0d74ad9e576b081e12",
@@ -701,7 +701,7 @@
     "change": "Add a cold full-reference versus explicit foreign-root rejection with zero Notion calls, then prove the same reference reads successfully under its own root. Route the unchanged actual product mutation to that assertion. Keep all warm/fixed/resource regressions and the original surviving result.",
     "evidence_boundary": "No product, model, finite bounds or expected rule changes. The development baseline/mutant/restored diagnostic is separate from the required final frozen-candidate reference wrapper."
   },
-  "synchronized_commit": "642c8a7110038bc5d22d51391d002264978be60c",
+  "synchronized_commit": "fac6b512ed6b294e20713e3ccf623ee08c2012fd",
   "candidate_snapshot_review": {
     "baseline": "6727bea",
     "issue": "AH-1324",
@@ -747,5 +747,34 @@
     "reviewed_files": ["verification/models/skill-reference/mutations.json"],
     "correspondence": "The unknown-write mutation now targets the actual active != null guard and restores the unsafe resume replay condition. Its existing behavioural test still requires an invisible unknown create to retain its original intent and have exactly one dispatch. This aligns the mutation with current source instead of treating a zero-match guard drift as a killed mutant; actual mutation verdicts remain separate.",
     "result": "correspondence_only; source hashes identify reviewed bytes, not a model or runtime pass"
+  },
+  "single_track_review": {
+    "reviewed_from": "6c8e8f96d74e520bb80056fbf3394c2db188881b",
+    "product_checkpoint": "fac6b512ed6b294e20713e3ccf623ee08c2012fd",
+    "source_state": "Exact reviewed bytes in files; the independent runner records dirty or committed identity, never inherits a build identity.",
+    "changed_files": [
+      {
+        "path": "packages/core/src/shared-current-write.ts",
+        "before": "3b9984c7b39ae3fa21dc3228c58c3db7861013a078bff84c512a540fedb5f4e8",
+        "after": "48538ac66ba072570aa028fef1efabe2c916d07ef6d9e78ce73938ed43aef84a"
+      },
+      {
+        "path": "packages/core/src/snapshot.ts",
+        "before": "430cbded058870a1297999b4c4cb577ff5c23b4f39aea4364b562e6169071552",
+        "after": "253448e98257e9c74e40c2b6523e373ed16e9b0f3d94b154fecda0f504d9fff2"
+      },
+      {
+        "path": "packages/core/test/skill-reference-guards.test.ts",
+        "before": "060982d502d1b8fc10298ec41196e44355e11192fe2e635c8e1b39b62640bb40",
+        "after": "66bdaa6e9e7976706632b7f836ac5ef3fb7eb6b5ef050091e194d2e21f036afe"
+      },
+      {
+        "path": "packages/core/test/sqlite-state.node.test.ts",
+        "before": "524c54c3b3586c0159af322f3128856f6d5a313c06c36914104e58b05a87c782",
+        "after": "9f4f1f96f2f3518d22fc38e7c005b1d4a2a551f38a9662dad8277852528f8fae"
+      }
+    ],
+    "scope": "Fixed files now reside in the selected artifact tree and return its real path; identity, owner, selected path, immutable manifest and canonical Library rules are unchanged. The current Source writer derives a Default veto from the exact selected main file, including same-commit synchronization, without altering Members/Requires or frozen input/unknown-write recovery. Current import and Source guard fixtures now test artifact files and preserve the existing relationship and no-replay oracles. ReferenceSelection and ImportRelations and all 24 cases remain unchanged. Concrete Source-relative same-owner routing and current cross-member lookup retain the existing resolver, not a cache-layout inference. File hash/mode, service ownership, Notion persistence and actual Pi delivery remain implementation and deployment obligations.",
+    "evidence_boundary": "A reviewed source inventory is not a passing run receipt or a refinement proof. Model and actual-guard results, service/process tests, installed Pi/provider input, conversion and production fleet acceptance retain separate evidence."
   }
 }

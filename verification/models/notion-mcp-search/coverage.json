@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source_base": "fe70c9f869d5bf44e1a1d128b6aaf319eabdd7b4",
+  "source_base": "fac6b512ed6b294e20713e3ccf623ee08c2012fd",
   "pstack_commit": "c742dd61706fbacc1b95f1a20b7b988cf096ce6c",
   "kind": "Bounded search admission design model with reviewed concrete guards; not a production refinement proof.",
   "correspondence": "One request, nine remote result classes, two fixed selection pins, four independent epoch owners and a two-tick deadline. Source hashes bind reviewed working-tree bytes; source_base is their baseline, not a claim that new bytes were already committed.",
@@ -11,13 +11,13 @@
     "packages/core/src/shared-skill-targets.ts": "b73e7ee9c84293f44013fd17ecfc2e9dab18e7af2ffbaa26489a5818ff738dea",
     "packages/core/src/shared-content.ts": "04c158c5b8e915b95cfcd700bc981cb6f8f4e39bc543062702993027b13c6218",
     "packages/core/test/notion-mcp-search.test.ts": "05247c993ca3939767ecdaee8980d0f8c66be12741efdddf76d5712079f0391e",
-    "packages/core/test/shared-current-fixture.ts": "ed69b28c12a69b12dbcc5fbbe6f5dd8015982689734756db4cbcf28ee4f5ccaa",
-    "packages/cli/src/sdk.ts": "7fbe46c5d8b3103ed6984c210005a09b40f0c130e75155d47275e0ed4df41a3d",
-    "packages/cli/src/operation-runtime.ts": "a9c344a05035502216f5ccb355e63f8dac0d61f7d4ba3a035cccc1087648f538",
-    "packages/cli/src/commands-content.ts": "12aa116d3f0e7ff13d8c92dfa7b2d9465a98aa072644b0264f2c45d92e9f5b1b",
+    "packages/core/test/shared-current-fixture.ts": "6d22c8459b7629a97d44754f68e4cf9e478f3857e04a94950245033f8cb98862",
+    "packages/cli/src/sdk.ts": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c",
+    "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
+    "packages/cli/src/commands-content.ts": "3aa1885d65b3930409fbde228dcc2db3c075c6c1a671d3414e98b575577c4b90",
     "packages/core/src/notion-mcp-client.ts": "e30a584dd1e0f73df0f2876170c84d055b7808100c8c0bb374ac8bf380b4ae46",
     "packages/core/test/notion-mcp-client.test.ts": "05d4ec7de65e1b7bd815e89a1a7f89a2ddc7855e1d2a4a409d763269b48e8f1f",
-    "packages/core/test/sdk-mcp-search.node.test.ts": "f8341c3c1c577f26ec8e3383f5cfac018b539c217e5766907b5b3e0f687ad304"
+    "packages/core/test/sdk-mcp-search.node.test.ts": "47748dde31a4355e9ffd394003082ef69680e6fd83d47a03225d534c8232c37f"
   },
   "models": {
     "SearchAdmission": {
@@ -694,5 +694,39 @@
     "scope": "Only the separate discoverSourceMembers SDK operation gains an existing whole-invocation budget before its first Library read. Hosted content search, runOperation capability checks, credentials, retry, accepted physical identity and search publication remain byte-for-byte unchanged. The Source directory and multi-Git deadline are owned by current-lifecycle and request-engine concrete regressions; SearchAdmission does not prove them.",
     "models_cases_rules_and_mutation_targets": "unchanged",
     "result": "This reviewed source pin is not an execution result."
+  },
+  "single_track_review": {
+    "reviewed_from": "6c8e8f96d74e520bb80056fbf3394c2db188881b",
+    "product_checkpoint": "fac6b512ed6b294e20713e3ccf623ee08c2012fd",
+    "source_state": "Exact reviewed bytes in files; the independent runner records dirty or committed identity, never inherits a build identity.",
+    "changed_files": [
+      {
+        "path": "packages/core/test/shared-current-fixture.ts",
+        "before": "ed69b28c12a69b12dbcc5fbbe6f5dd8015982689734756db4cbcf28ee4f5ccaa",
+        "after": "6d22c8459b7629a97d44754f68e4cf9e478f3857e04a94950245033f8cb98862"
+      },
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": "7fbe46c5d8b3103ed6984c210005a09b40f0c130e75155d47275e0ed4df41a3d",
+        "after": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c"
+      },
+      {
+        "path": "packages/cli/src/operation-runtime.ts",
+        "before": "a9c344a05035502216f5ccb355e63f8dac0d61f7d4ba3a035cccc1087648f538",
+        "after": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6"
+      },
+      {
+        "path": "packages/cli/src/commands-content.ts",
+        "before": "12aa116d3f0e7ff13d8c92dfa7b2d9465a98aa072644b0264f2c45d92e9f5b1b",
+        "after": "3aa1885d65b3930409fbde228dcc2db3c075c6c1a671d3414e98b575577c4b90"
+      },
+      {
+        "path": "packages/core/test/sdk-mcp-search.node.test.ts",
+        "before": "f8341c3c1c577f26ec8e3383f5cfac018b539c217e5766907b5b3e0f687ad304",
+        "after": "47748dde31a4355e9ffd394003082ef69680e6fd83d47a03225d534c8232c37f"
+      }
+    ],
+    "scope": "Hosted search remains explicit remote work executed by the single consumer service. The private service operation retains REST source/credential/epoch/deadline fences and read-only capability; local V never grants search eligibility or a remote coverage claim. SDK4 routing, runtime separation and CLI command adapters replace direct public transport ownership without changing SearchAdmission transitions or any of its 23 case/rule inventories. The controlled SDK MCP fixture starts the actual independent service and keeps cancellation, source-change, exact owner and no-semantic-write checks. This source review does not prove real indexing, natural-model behavior, ordinary machine deployment or global permission atomicity.",
+    "evidence_boundary": "A reviewed source inventory is not a passing run receipt or a refinement proof. Model and actual-guard results, service/process tests, installed Pi/provider input, conversion and production fleet acceptance retain separate evidence."
   }
 }

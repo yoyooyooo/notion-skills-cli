@@ -13,6 +13,10 @@ ASSERTION = re.compile(
     r"(?:(?:rejects|resolves)\.)?(?:not\.)?\w+\()"
 )
 TIMEOUT = re.compile(r"(?im)^\s*(?:\^ this test timed out\b|HARNESS TIMEOUT\b)")
+VITEST_PROMISE_ASSERTION = re.compile(
+    r"\AError: promise (?:resolved|rejected) [^\n]+ instead of (?:rejecting|resolving)\n"
+    r"\s+at Assertion\.__VITEST_(?:REJECTS|RESOLVES)__ \(file://[^\n]+/vitest/dist/[^\n]+\)"
+)
 
 
 def failed_assertion(result):
@@ -23,6 +27,11 @@ def failed_assertion(result):
     output = ANSI.sub("", result.stdout + result.stderr)
     if failures is not None:
         failures = [ANSI.sub("", message) for message in failures]
+        # Vitest 5 emits Error, rather than AssertionError, for rejects/resolves
+        # mismatches. Accept only its actual structured assertion stack.
+        failures = [message.replace("Error:", "AssertionError:", 1)
+                    if VITEST_PROMISE_ASSERTION.match(message) else message
+                    for message in failures]
         output += "\n" + "\n".join(failures)
     diagnostics = DIAGNOSTIC.findall(output)
     if TIMEOUT.search(output) or any(not ASSERTION.match(message) for message in diagnostics):

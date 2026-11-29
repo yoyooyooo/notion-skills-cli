@@ -329,6 +329,32 @@ test("guard mutation classification requires real assertions and rejects runner 
   for (const [name, failures, expected] of [
     ["vitest-assertion", ["AssertionError: expected 1 to be 2"], true],
     ["vitest-assertion-ansi", ["\u001b[31mAssertionError: expected 1 to be 2\u001b[0m"], true],
+    [
+      "vitest-rejects-assertion",
+      [
+        'Error: promise resolved "ready" instead of rejecting\n    at Assertion.__VITEST_REJECTS__ (file:///owned/node_modules/vitest/dist/chunks/assert.js:2480:33)',
+      ],
+      true,
+    ],
+    [
+      "vitest-resolves-assertion",
+      [
+        'Error: promise rejected "failure" instead of resolving\n    at Assertion.__VITEST_RESOLVES__ (file:///owned/node_modules/vitest/dist/chunks/assert.js:2480:33)',
+      ],
+      true,
+    ],
+    [
+      "promise-message-without-runner-stack",
+      ['Error: promise resolved "ready" instead of rejecting'],
+      false,
+    ],
+    [
+      "promise-message-from-user-code",
+      [
+        'Error: promise resolved "ready" instead of rejecting\n    at run (file:///owned/test.ts:1:2)',
+      ],
+      false,
+    ],
     ["vitest-timeout", ["Error: Test timed out in 10000ms."], false],
     ["vitest-module", ["Error: Cannot find package 'missing' imported from test.ts"], false],
     ["vitest-syntax", ["SyntaxError: Unexpected token '='"], false],
