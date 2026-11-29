@@ -1,6 +1,6 @@
 # 当前验证入口
 
-先读 [当前合同索引](../../../../docs/verification-contracts.md)，按其中的 C/T 验收项选择领域。执行配方复用 [current-convergence](current-convergence.md)。AH-1188 为当前主线；本目录不存运行成绩。
+先读 [当前合同索引](../../../../docs/verification-contracts.md)，按其中的 C/T 验收项选择领域。执行配方复用 [current-convergence](current-convergence.md)。AH-1370 为当前主线；本目录不存运行成绩。
 
 | 改变的行为 | 领域入口 | 当前切片 |
 | --- | --- | --- |
@@ -23,6 +23,6 @@
 
 ## 完成边界
 
-AH-1197 负责两机实际 next 与后续同步，AH-637 负责 Mini 独立安装，AH-1198 汇总当前真实 Pi。管理 writer 与投影继续引用 AH-501/AH-1141 的准确候选。OMP/Tern 沿 AH-272 延期。
+AH-1375 负责双仓实际 next、Pro/Mini/imile-win 普通入口与最终审计，AH-1360 汇总当前必要验证。管理 writer、消费服务和 Broker 分别记录实际所有者与结果。既有 Pro/Mini worktree 专项只证明其声明的范围，不能代替第三台机器或自然模型验收。OMP/Tern 扩展仍延期。
 
 AH-498/500/516/1063 是历史来源；不能作为本次未运行边界的通过。按实际改动重跑受影响层，原失败、blocked 与 not_run 保留，不新增验证平台。

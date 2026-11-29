@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "main_issue": "AH-1188",
+  "main_issue": "AH-1370",
   "domains": [
     {
       "id": "verify-ntn-skills",
@@ -230,28 +230,46 @@
     },
     {
       "id": "C05",
-      "title": "Default Context 与 Enabled 的观察边界",
-      "owner": "verify-notion-consumer-state",
-      "issue": "AH-1193",
-      "state_owners": ["selected View membership", "precise qualification"],
-      "events": ["checkbox toggle", "metadata TTL", "fresh use", "compact"],
-      "observation": "Default Context 随实际 View 筛选；缺行不推导 KnownDisabled",
-      "ordinary": "DC 关闭不 release；已完整固定任务与新 current 区分",
-      "explicit": "新 current 服从新资格；可信 fresh use 或 metadata 可恢复 re-enabled",
-      "failure": "授权拒绝与业务 Disabled 分开；旧完整闭包不可被业务开关静默拆开",
-      "recovery": "受限恢复遵守 fixed acquisition；不能恢复则执行 C03/C04",
-      "linearization": "目录发布与精确观察各自线性化",
-      "not_proven": ["不承诺远端开关即时抹除已发送内容", "DC 不自动注入全文或授予权限"],
+      "title": "Default 本地分发与 Enabled 的观察边界",
+      "owner": "verify-notion-consumption",
+      "issue": "AH-1136",
+      "state_owners": [
+        "core D/serving and derived V",
+        "managed symlink S",
+        "consumer service observation",
+        "Broker accepted native registry"
+      ],
+      "events": [
+        "checkbox toggle",
+        "complete or unknown observation",
+        "preparation completion",
+        "next independent input"
+      ],
+      "observation": "Default 由 Enabled、Default Context 与 kind 决定，包含 router、排除 prompt；View 只是明确远端查询，不拥有 Default。",
+      "ordinary": "完整 root/Requires 安装后进入 V/S；下一独立 input 接纳，continuation/steering/retry 保留原目录。",
+      "explicit": "非 Default 明确远端发现并按需消费；重新开启 Default 需要当前目标的完整安装。",
+      "failure": "Default-off 立即撤下 V，未知观察不冒充空集合，迟到完成不得复活；业务开关不释放已接纳固定图，授权拒绝另判。",
+      "recovery": "允许的完整旧 serving 可覆盖普通更新；S 冲突可见且只阻断投影，已安装正文继续可读。",
+      "linearization": "D 与 serving 原子提交，V 在同一本地边界派生；实际用户输入匹配后才提交引用。",
+      "not_proven": [
+        "不承诺远端开关即时抹除已发送内容",
+        "目录就绪不等于正文进入 provider；未完成包不得曝光",
+        "空闲自动热接纳和其他宿主的热刷新不在本轮范围"
+      ],
       "entrypoints": [
         {
           "repository": "cli",
-          "command": "bun test packages/core/test/catalog.test.ts packages/core/test/views.test.ts packages/core/test/shared-acquisition-contract.test.ts --timeout 60000",
+          "command": "node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/local-distribution.node.test.ts packages/cli/test/consumer-service.node.test.ts",
           "required_inputs": []
         },
         {
           "repository": "broker",
-          "command": "bun test packages/context-broker/scripts/notion-source-sdk.test.ts packages/context-broker/scripts/skill-context-session.test.ts",
-          "required_inputs": []
+          "command": "node scripts/notion-sdk-pi.mjs run --package /absolute/selected/broker --fixture /absolute/owned/current-fixture/fixture.json --source-http-helper /absolute/selected/cli/scripts/sdk-source-fixture.mjs --pi /absolute/installed/pi/dist/bundle/cli.js --scenario local-distribution --out /absolute/owned/local-distribution",
+          "required_inputs": [
+            "同一 CLI/SDK4/服务/Broker 的实际独立安装包、当前 HTTP fixture 与既有 Source helper；记录精确包与入口 hash。",
+            "独立用户服务、真实 Store 与 Pi 1.6；初次完整安装、Default off/on、下一独立 input、native root/Requires 与停服固定读取。",
+            "保留整个服务窗口的启动、后台、显式请求和恢复 HTTP/bytes，以及实际 provider 输入；沿现有 evidence 动作核原件，不以客户端零 HTTP 代替总成本。"
+          ]
         }
       ]
     },
@@ -446,16 +464,17 @@
       "id": "C09",
       "title": "成本、共享与等待有界",
       "owner": "verify-notion-consumption",
-      "issue": "AH-503",
+      "issue": "AH-1372",
       "state_owners": [
         "invocation budget",
         "producer/waiters",
         "request admission",
-        "selected claims versus complete inventory"
+        "selected claims versus complete inventory",
+        "independent consumer service complete HTTP window"
       ],
       "events": ["cold/warm", "429", "partial page", "cancel"],
-      "observation": "真实尝试、已知 bytes、外部等待分开",
-      "ordinary": "目录零无关正文；同资格输入比较成本",
+      "observation": "全部服务与客户端物理 HTTP 只计一次；启动、后台观察/安装、重试、恢复和显式请求分项，未计量 OAuth/MCP/Git wire 不填零。",
+      "ordinary": "本地完整固定读取不发 RPC；无关普通 input 不等候后台准备，已有完整内容可在停服时读取。",
       "explicit": "resume 是新 invocation，仍需原 unknown 对账",
       "failure": "预算耗尽不另开无限额度或截断假成功",
       "recovery": "有界降级，后续会话可继续",
@@ -463,7 +482,8 @@
       "not_proven": [
         "未知 HTTP/wire bytes 不填零",
         "NoDeadlock 不保证最终完成",
-        "有界current元数据查询不证明Git wire选择性，也不证明默认期限下首次fixed support获取完成。"
+        "有界current元数据查询不证明Git wire选择性，也不证明默认期限下首次fixed support获取完成。",
+        "客户端请求减少不证明总成本降低；受控 provider payload bytes 不冒充 token 或费用。"
       ],
       "entrypoints": [
         {
@@ -475,26 +495,37 @@
           "repository": "cli",
           "command": "node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/sdk-bounded-metadata.node.test.ts",
           "required_inputs": []
+        },
+        {
+          "repository": "cli",
+          "command": "node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/local-distribution.node.test.ts packages/cli/test/consumer-service.node.test.ts",
+          "required_inputs": []
         }
       ]
     },
     {
       "id": "C10",
-      "title": "双机实际运行当前 next",
+      "title": "三机普通入口运行配对 next",
       "owner": "verify-notion-skills-integration",
-      "issue": "AH-1197",
-      "state_owners": ["worktree", "build/package", "loaded SDK/Broker", "physical machine"],
+      "issue": "AH-1375",
+      "state_owners": [
+        "merged next source pair",
+        "retained package and ordinary entry",
+        "loaded SDK/service/Broker",
+        "physical machine and active session"
+      ],
       "events": ["next update", "install", "new Pi process", "machine offline"],
-      "observation": "每机核源码到实际加载 bytes；独立包与 worktree 日用分开",
-      "ordinary": "新进程使用当前已配对实现",
+      "observation": "Pro/Mini/imile-win 各核源码到普通入口实际加载 bytes、进程、服务、配置与唯一 Store；worktree 专项单列。",
+      "ordinary": "普通新进程使用配对 next；有效旧会话沿原 JSONL 转换并由新 instance 接纳引用。",
       "explicit": "每次交付按影响面同步与实测",
-      "failure": "机器未同步必须阻塞双机完成",
-      "recovery": "修唯一正式入口；旧进程不假称热更新",
+      "failure": "任何必需机器、实际调用者或未结管理交接尚未完成，都不能称全局完成。",
+      "recovery": "保全作者内容与原管理意图后修唯一正式入口；旧 actor 退出，转换后会话重开，恢复 supervisor。",
       "linearization": "新 Pi 进程实际 loaded 路径/bytes 回执",
       "not_proven": [
         "分支名、symlink 和版本字符串不证明 bytes",
-        "Pro 不能替代 Mini",
-        "命令模板、plan/help 或项目级 candidate 不证明普通日用入口已执行",
+        "任何一台机器不能代替另外两台；imile-win root 本地/Builtin profile 单独验",
+        "plan/help 或项目级 candidate 不证明普通日用入口执行",
+        "现有 Pro/Mini worktree aggregate 只证明其两机启动/metadata切片，不证明 imile-win 或自然模型",
         "verify-pi-daily-candidate.mjs 是内部 import 模块，不是 CLI"
       ],
       "entrypoints": [
@@ -502,7 +533,8 @@
           "repository": "broker",
           "command": "node scripts/verify-next-worktrees.mjs --config /absolute/owned/current-pair.json",
           "required_inputs": [
-            "本轮自有绝对 config 路径；worktrees.cli/broker 含实际 next worktree root 与精确 commit，cliRoot/brokerRoot 为对应 packages 路径；两仓 build 已完成。"
+            "本轮自有绝对 config 路径；worktrees.cli/broker 含实际 next worktree root 与精确 commit，cliRoot/brokerRoot 为对应 packages 路径；两仓 build 已完成。",
+            "此现有入口只证明其实际声明范围；AH-1375 的普通三机安装、各用户 profile、服务/存储残留与自然 provider 输入另留真实回执，不扩写新的总 runner。"
           ]
         },
         {
@@ -513,7 +545,8 @@
             "config.delivery:{id:UUID,startedAt:UTC_ISO} 标识本次交付；两机共用新的 UUID 和 canonical UTC 开始时间，startedAt 不得在未来。run 强制该字段；plan 可报告缺项，不能证明执行。",
             "worktrees.cli/worktrees.broker 分别含实际 next checkout 的绝对 root 与 40 位 commit；cliRoot/brokerRoot 指向对应 packages，构建 receipt 与当前源、产物逐字节匹配。",
             "run 另需实际正常 PATH/包注册、expectedFindRecord 与适用的 namespace review；保留两机分别取得的实际加载回执。",
-            "plan 只生成准备信息，不执行日用验证。"
+            "plan 只生成准备信息，不执行日用验证。",
+            "此现有入口只证明其实际声明范围；AH-1375 的普通三机安装、各用户 profile、服务/存储残留与自然 provider 输入另留真实回执，不扩写新的总 runner。"
           ]
         },
         {
@@ -523,7 +556,8 @@
             "本轮自有 config.version:1；实际日用 Pi package/source 配置、当前配对 CLI/Broker roots、archive paths/hashes、embedded CLI/SDK hashes、CLI entry hash 与自有 evidenceRoot。",
             "config.delivery:{id:UUID,startedAt:UTC_ISO} 标识本次交付；两机共用新的 UUID 和 canonical UTC 开始时间，startedAt 不得在未来。run 强制该字段；plan 可报告缺项，不能证明执行。",
             "worktrees.cli/worktrees.broker 分别含实际 next checkout 的绝对 root 与 40 位 commit；cliRoot/brokerRoot 指向对应 packages，构建 receipt 与当前源、产物逐字节匹配。",
-            "run 另需实际正常 PATH/包注册、expectedFindRecord 与适用的 namespace review；保留两机分别取得的实际加载回执。"
+            "run 另需实际正常 PATH/包注册、expectedFindRecord 与适用的 namespace review；保留两机分别取得的实际加载回执。",
+            "此现有入口只证明其实际声明范围；AH-1375 的普通三机安装、各用户 profile、服务/存储残留与自然 provider 输入另留真实回执，不扩写新的总 runner。"
           ]
         },
         {
@@ -533,7 +567,8 @@
             "config.version:1；delivery:{id:UUID,startedAt:UTC_ISO} 使用本次两机共用的新交付身份，startedAt 为不在未来的 canonical UTC ISO。",
             "worktrees.cli/worktrees.broker 含绝对 root 与 40 位 commit；cliRoot/brokerRoot 与本轮当前配对及 source/build bytes 一致。",
             "receipts:{pro:ABSOLUTE_RESULT_JSON,mini:ABSOLUTE_RESULT_JSON} 指向两台不同机器的完整实际 daily v2 回执；同 delivery、当前 pair/build/verifier 与真实 origin/source/build 证据全部匹配。",
-            "aggregate 只读且不调用 Notion/Pi/model；拒绝旧回执、plan、candidate、source-only、blocked、failed 或 not_run。通过仅证明 two-machine-ordinary-pi-startup-and-metadata，provider_model/skill_body_consumption 仍为 not_run。"
+            "aggregate 只读且不调用 Notion/Pi/model；拒绝旧回执、plan、candidate、source-only、blocked、failed 或 not_run。通过仅证明 two-machine-ordinary-pi-startup-and-metadata，provider_model/skill_body_consumption 仍为 not_run。",
+            "此现有入口只证明其实际声明范围；AH-1375 的普通三机安装、各用户 profile、服务/存储残留与自然 provider 输入另留真实回执，不扩写新的总 runner。"
           ]
         },
         {
@@ -541,7 +576,8 @@
           "command": "node scripts/verify-pi-daily-installation.mjs candidate-plan --config /absolute/owned/current-candidate.json",
           "required_inputs": [
             "本轮自有 config.version:1、scope:project-scoped-candidate-precheck、非空 turns 且 id 唯一/自然 prompt；body 断言须对应冻结的 expectedBodies。",
-            "candidate-plan 只返回 prepared_not_executed，不证明实际安装、模型或双机入口。"
+            "candidate-plan 只返回 prepared_not_executed，不证明实际安装、模型或双机入口。",
+            "此现有入口只证明其实际声明范围；AH-1375 的普通三机安装、各用户 profile、服务/存储残留与自然 provider 输入另留真实回执，不扩写新的总 runner。"
           ]
         },
         {
@@ -551,7 +587,8 @@
             "本轮自有 config.version:1、scope:project-scoped-candidate-precheck、非空 turns 且 id 唯一/自然 prompt；body 断言须对应冻结的 expectedBodies。",
             "candidate-plan 只返回 prepared_not_executed，不证明实际安装、模型或双机入口。",
             "candidate-run 另需当前包/archive/SDK/entry hashes、oldBrokerRoot、localSkill path/name/hash、ownershipReceipt、artifactReceipt、自有 evidenceRoot、sourceId/library 及已授权凭据环境。",
-            "现有候选实现要求 model:magpie/group/worker、thinkingLevel:high；其项目级运行不能代替每机普通日用入口。"
+            "现有候选实现要求 model:magpie/group/worker、thinkingLevel:high；其项目级运行不能代替每机普通日用入口。",
+            "此现有入口只证明其实际声明范围；AH-1375 的普通三机安装、各用户 profile、服务/存储残留与自然 provider 输入另留真实回执，不扩写新的总 runner。"
           ]
         }
       ]
@@ -587,12 +624,13 @@
   "scenarios": [
     {
       "id": "T01",
-      "title": "目录、current证据与TTL兜底遇到正文或依赖编辑",
+      "title": "本地 Default 与显式非 Default 的跨会话消费",
       "contracts": ["C01", "C02", "C05"],
       "owner": "verify-notion-consumer-state",
-      "issue": "AH-1191",
-      "precondition": "选A并记录catalog/eligibility/body三个观察时间、snapshot与完整正文；跨进程复用使用同一scope与持久cache，不继承原session选择。",
+      "issue": "AH-1360",
+      "precondition": "Default 使用独立服务完成真实文件 Store 与 V；非 Default 的明确缓存场景将所有 Default=false，记录目录/eligibility/body时间及完整固定图。跨进程复用不继承原 session 选择。",
       "events": [
+        "运行 local-distribution：完整 Default 安装、off/on、下一独立 input 接纳、原生 root/Requires、停服固定资源读取；普通 input 不等候未完成内容。",
         "Notion改正文、名称或Requires；分别停在catalog TTL前后与read eligibility前后。",
         "新会话普通选择、原会话重复use、显式refresh并行读取。",
         "实际Pi冷读根与Requires后退出；正文与目录均5分钟时启动新PID/session，再以正文5分钟、目录1秒并真实等目录过期重放。",
@@ -601,18 +639,29 @@
         "普通Pi安装保留正常配置与cache，经find/doctor诊断后用两个独立空session读取同一实际Skill，核默认正文策略1小时。"
       ],
       "oracle": [
+        "Default 唯一权威是 core D/serving/V，未完整包不曝光，业务 off 不 release 已接纳 pin；服务停止后的完整本地读取仍成功，缺字节或显式远端请求明确失败。",
         "TTL内且无已知变化才可复用A，准确标freshness；新会话不自动等于冷读，known dirty遇unknown不恢复旧资格。",
         "eligibility到期若返回last_edited_time变更即拉该body，否则按独立body规则。",
         "固定session pin仍A；不能一部分上下文A、一部分未声明地换B。",
-        "正文和目录均fresh时，实际新Pi整个暖阶段HTTP为0，含启动与后台；目录过期时只允许list解释全部暖HTTP，consume HTTP仍为0，根结构children保留真实物理分类。",
+        "仅在所有 Default=false 且已观察服务没有同期后台工作的受控显式消费窗口中要求全窗口 HTTP 为 0；其他情况必须报告完整服务工作，不能沿用该零值结论。",
         "根与Requires均来自local_cache，原snapshot、validated_at与完整正文不变，完整闭包进入实际provider请求；SDK或助手单测不能代填host结果。",
         "metadata续证记source:notion/validation:metadata和新validated_at，独立body_verified_at不续；实际Skill Markdown下载0，不能将根children隐藏为零body请求。",
         "Required-only变化后取消不交付旧current，429后新Pi恢复完整闭包；根正文不重复下载，后到current不改已接纳pin，新Requires全集不含移除项。",
-        "普通安装分别报告目录、consume与其他HTTP及实际Requires数量；无Requires的现场目标不代替受控闭包正例，受控provider不证明自然任务或真实模型完成。"
+        "普通安装分别报告目录、consume与其他HTTP及实际Requires数量；无Requires的现场目标不代替受控闭包正例，受控provider不证明自然任务或真实模型完成。",
+        "普通生产服务不因验证暂停 Default 观察来制造收益；后台请求、恢复、OAuth/MCP 与客户端引用分别计量，物理 HTTP 不重复加总。"
       ],
       "minimum_layer": "host",
       "live_required": true,
       "entrypoints": [
+        {
+          "repository": "broker",
+          "command": "node scripts/notion-sdk-pi.mjs run --package /absolute/selected/broker --fixture /absolute/owned/current-fixture/fixture.json --source-http-helper /absolute/selected/cli/scripts/sdk-source-fixture.mjs --pi /absolute/installed/pi/dist/bundle/cli.js --scenario local-distribution --out /absolute/owned/local-distribution",
+          "required_inputs": [
+            "同一 CLI/SDK4/服务/Broker 的实际独立安装包、当前 HTTP fixture 与既有 Source helper；记录精确包与入口 hash。",
+            "独立用户服务、真实 Store 与 Pi 1.6；初次完整安装、Default off/on、下一独立 input、native root/Requires 与停服固定读取。",
+            "保留整个服务窗口的启动、后台、显式请求和恢复 HTTP/bytes，以及实际 provider 输入；沿现有 evidence 动作核原件，不以客户端零 HTTP 代替总成本。"
+          ]
+        },
         {
           "repository": "cli",
           "command": "bun test packages/core/test/graph-prepare.test.ts --timeout 60000",
@@ -634,7 +683,8 @@
           "required_inputs": [
             "同一CLI/Broker配对的实际独立安装包、current HTTP fixture和源码HTTP helper",
             "实际Pi入口与本轮未占用的绝对输出目录；fixture含根与Requires完整正文",
-            "正文与目录5分钟，先冷Pi后新PID/session；以现有evidence动作重验输出"
+            "正文与目录5分钟，先冷Pi后新PID/session；以现有evidence动作重验输出",
+            "该场景仅验证所有 Default=false 时的明确非 Default 消费与缓存，不代替本地 Default 分发或普通启动的证明。"
           ]
         },
         {
@@ -643,7 +693,8 @@
           "required_inputs": [
             "同一CLI/Broker配对的实际独立安装包、current HTTP fixture和源码HTTP helper",
             "实际Pi入口与本轮未占用的绝对输出目录；fixture含根与Requires完整正文",
-            "正文5分钟、目录1秒，冷Pi退出后真实等目录过期再启动新PID/session；以现有evidence动作重验输出"
+            "正文5分钟、目录1秒，冷Pi退出后真实等目录过期再启动新PID/session；以现有evidence动作重验输出",
+            "该场景仅验证所有 Default=false 时的明确非 Default 消费与缓存，不代替本地 Default 分发或普通启动的证明。"
           ]
         },
         {
@@ -652,7 +703,8 @@
           "required_inputs": [
             "同一CLI/Broker配对的实际独立安装包、current HTTP fixture和源码HTTP helper",
             "实际Pi入口与本轮未占用的绝对输出目录；正文与目录1秒，真实等过期后完整metadata复核",
-            "Skill Markdown下载0、完整root/Requires原件与真实续证时间；以现有evidence动作重验输出"
+            "Skill Markdown下载0、完整root/Requires原件与真实续证时间；以现有evidence动作重验输出",
+            "该场景仅验证所有 Default=false 时的明确非 Default 消费与缓存，不代替本地 Default 分发或普通启动的证明。"
           ]
         },
         {
@@ -661,7 +713,8 @@
           "required_inputs": [
             "同一CLI/Broker配对的实际独立安装包、current HTTP fixture和源码HTTP helper",
             "实际Pi入口与本轮未占用的绝对输出目录；四个独立PID/session共享自有Store而不继承pin",
-            "Required变更、真实取消/429、后续恢复、pin稳定与Requires全集替换；以现有evidence动作重验输出"
+            "Required变更、真实取消/429、后续恢复、pin稳定与Requires全集替换；以现有evidence动作重验输出",
+            "该场景仅验证所有 Default=false 时的明确非 Default 消费与缓存，不代替本地 Default 分发或普通启动的证明。"
           ]
         },
         {
@@ -671,7 +724,8 @@
             "version:1、scope:ordinary-pi-cache-reuse；brokerRoot为正常Pi实际加载的独立安装包",
             "library为canonical根UUID，query为一个实际Skill名，evidenceRoot为本轮未占用的自有绝对路径，expectedMaxAgeMs:3600000",
             "保留正常HOME、agentDir、配置与cache；可选pi为普通pi或实际入口绝对路径，cwd为绝对工作目录",
-            "先沿同入口cache-plan审阅输入；本动作不替代metadata run/aggregate或next交付"
+            "先沿同入口cache-plan审阅输入；本动作不替代metadata run/aggregate或next交付",
+            "consumerService.entry 为同一普通配对 CLI 的规范绝对路径；复用同一 Store/服务，保留并恢复普通 supervisor，观察完整服务窗口。受控 provider 不证明自然模型。"
           ]
         }
       ]
@@ -966,25 +1020,30 @@
     },
     {
       "id": "T12",
-      "title": "分层缓存丢失、完整冷启动和session继续",
+      "title": "真实文件丢失、完整冷启动与会话继续",
       "contracts": ["C01", "C03", "C10"],
       "owner": "verify-notion-consumer-state",
-      "issue": "AH-1191",
-      "precondition": "分别只退役observations、删单个native object、删Source/resource object、丢snapshot manifest、建立全新隔离config/state/cache根。",
+      "issue": "AH-1374",
+      "precondition": "分别退役派生观察、移除某个已声明 tree 文件、丢失 package manifest、停止服务，以及建立全新独立 config/state/cache/调度根；不构造旧 objects/snapshots reader。",
       "events": [
-        "保留旧Pi session并续聊；对照新pi -ns与普通pi local-only。",
-        "远端内容保持A和改B各执行一次。"
+        "保留原 Pi session 继续；分别核完整本地固定图、缺已声明资源、缺 manifest 与全空 Store。",
+        "Default 未就绪时普通 input 继续；服务恢复完成后只在下一独立 input 接纳；原固定图不换版。"
       ],
       "oracle": [
-        "cache clear不等于删objects/snapshots；仅删cacheRoot不等于cold Store。",
-        "current missing native取当前，fixed missing native/manifest要求reselect；Source/resource仅exact current路由补bytes。",
+        "清观察不等于删除真实包；仅删 cacheRoot 不等于空 Store。完整本地固定读不依赖服务或凭据之外的新远端许可。",
+        "缺已声明资源只沿固定 owner/path/hash 的明确服务获取；缺 manifest、损坏或已知拒绝保持错误，不回退旧协议或拿 current 冒充历史。",
         "@local只锁定所指skill的来源。负例明确任务仅需本地能力、无额外远程需求，断言该场景中不必要的notion_use调用为0；不能把所有@local任务中的notion_use判成非法。",
         "另设正例：任务确需其他远程skill辅助，且相应能力可用并满足启用与授权条件，允许必要的notion_use；仍不得把@local所指skill替换为Notion同名来源。",
-        "new cold -ns必须端到端有scope/catalog/selection/delivery证据。"
+        "实际 cold、普通 local-only 与必要 -ns 对照各自记录接纳、目录、完整正文和 provider 输入，不把临时安装当普通入口。"
       ],
       "minimum_layer": "host",
       "live_required": true,
       "entrypoints": [
+        {
+          "repository": "cli",
+          "command": "node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/local-distribution.node.test.ts packages/cli/test/consumer-service.node.test.ts",
+          "required_inputs": []
+        },
         {
           "repository": "broker",
           "command": "bun test packages/context-broker/scripts/skill-context-session.test.ts packages/context-broker/scripts/session-active.test.ts packages/context-broker/scripts/resource-read-host.test.ts",
@@ -1194,27 +1253,36 @@
     },
     {
       "id": "T19",
-      "title": "管理开关四组合及 re-enable",
+      "title": "Default 资格四组合、撤下与重新开启",
       "contracts": ["C05"],
-      "owner": "verify-notion-consumer-state",
-      "issue": "AH-1193",
-      "precondition": "记录两机实际 View/filter；准备 root 与 Required 的四组合",
-      "events": ["同会话开关变化；精确 Disabled 后重新启用；fresh use 与下一次可信 TTL 分开"],
+      "owner": "verify-notion-consumption",
+      "issue": "AH-1136",
+      "precondition": "记录各机服务的实际 Library/scope、D/serving/V/S；准备 Enabled 与 Default Context 四组合、router 与 prompt、完整根/Requires及一个未完成包。",
+      "events": [
+        "同会话切换业务开关，加入 unknown/partial观察和迟到完成；连续/steering保持原目录，下一独立input接纳。",
+        "精确拒绝后重新启用；分别核受管S冲突、完整旧serving、非Default到Default的完整安装。"
+      ],
       "oracle": [
-        "DC 关不 release；目录缺行不猜 deny；新 current 按资格；旧完整固定闭包不拆；re-enable 两通路可用"
+        "Default-off立即撤下V且不release旧固定图；unknown不制造空集合，late completion不复活。",
+        "Enabled且Default且非prompt才具备默认资格，router可参与；完整根及Requires安装是发布前提，View不拥有Default。",
+        "授权拒绝与业务开关分开；重新开启需当前目标的完整证据；S失败可见且不抹掉有效V/正文。"
       ],
       "minimum_layer": "host",
       "live_required": true,
       "entrypoints": [
         {
           "repository": "cli",
-          "command": "bun test packages/core/test/catalog.test.ts packages/core/test/views.test.ts packages/core/test/shared-acquisition-contract.test.ts --timeout 60000",
+          "command": "node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/local-distribution.node.test.ts packages/cli/test/consumer-service.node.test.ts",
           "required_inputs": []
         },
         {
           "repository": "broker",
-          "command": "bun test packages/context-broker/scripts/notion-source-sdk.test.ts packages/context-broker/scripts/skill-context-session.test.ts",
-          "required_inputs": []
+          "command": "node scripts/notion-sdk-pi.mjs run --package /absolute/selected/broker --fixture /absolute/owned/current-fixture/fixture.json --source-http-helper /absolute/selected/cli/scripts/sdk-source-fixture.mjs --pi /absolute/installed/pi/dist/bundle/cli.js --scenario local-distribution --out /absolute/owned/local-distribution",
+          "required_inputs": [
+            "同一 CLI/SDK4/服务/Broker 的实际独立安装包、当前 HTTP fixture 与既有 Source helper；记录精确包与入口 hash。",
+            "独立用户服务、真实 Store 与 Pi 1.6；初次完整安装、Default off/on、下一独立 input、native root/Requires 与停服固定读取。",
+            "保留整个服务窗口的启动、后台、显式请求和恢复 HTTP/bytes，以及实际 provider 输入；沿现有 evidence 动作核原件，不以客户端零 HTTP 代替总成本。"
+          ]
         },
         {
           "repository": "broker",
@@ -1279,13 +1347,20 @@
     },
     {
       "id": "T21",
-      "title": "两机 next 持续同步",
+      "title": "三机配对 next 普通入口与旧架构退役",
       "contracts": ["C10", "C11"],
       "owner": "verify-notion-skills-integration",
-      "issue": "AH-1197",
-      "precondition": "分别采 Pro/Mini 源码、包、SDK、loaded paths/bytes 和 runtime；先补齐 entrypoints.required_inputs，/absolute/owned 路径都是待替换占位，未执行保持 not_run",
-      "events": ["独立空状态安装；新 pi -ns；下一次提交/产物更新；一机暂时落后"],
-      "oracle": ["独立包和 worktree 日用分别有证据；两机目标一致；落后不能 passed"],
+      "issue": "AH-1375",
+      "precondition": "分别采 Pro/Mini/imile-win 普通入口、源码/包/SDK/服务/Broker加载字节、runtime与用户profile；完成唯一内容/引用/未结管理意图交接，再切安装。占位配置须完整，未执行保持not_run。",
+      "events": [
+        "双仓PR线性合入next；独立安装；普通新Pi与原JSONL受控重开；服务恢复；真实业务消费及全窗口计量。",
+        "检查动态dispatch实际生成设置、三机管理绑定和调度、旧进程/Store/配置；一次性工具与临时构建退出，独立审计复核。"
+      ],
+      "oracle": [
+        "三机与全部实际生产调用者指向同一配对next；各自普通入口、provider、服务与Store回执成立，任何缺口均不报全局完成。",
+        "有效会话引用和未结管理操作保全；旧 reader、fallback、双Store、旧安装绑定与一次性转换器实际不可达。",
+        "Pro/Mini历史worktree aggregate只保留原两机范围；imile-win yoyo/root及普通独立安装分别有实际回执，不冒充该聚合器输出。"
+      ],
       "minimum_layer": "installed",
       "live_required": true,
       "entrypoints": [

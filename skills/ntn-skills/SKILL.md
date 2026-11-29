@@ -102,7 +102,9 @@ prepared, truncated or failed payload does not prove complete model delivery.
 ENTRY` selects one. `list --profile PROFILE_ID --library LIBRARY_ID` selects shared
 rules; `list --default-view` consults the machine binding. An explicit View wins.
 Bare `list` remains explicit discovery, including Prompts. Views and Profiles
-do not grant access or activate workflows.
+do not grant access, activate workflows or own native Default membership. The
+consumer service publishes complete Default packages locally for the next
+independent Pi input.
 
 ## Route other tasks
 

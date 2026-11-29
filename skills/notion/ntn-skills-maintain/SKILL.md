@@ -50,9 +50,9 @@ Create takes complete input: Markdown becomes native; other files stay exact
 resources. Update without --path selects the main.
 For supporting files, supply changes; the CLI preserves unmentioned files.
 
-Use --description for discovery text. Omitted metadata and relationships stay
-unchanged. Fix links when removing their targets. Default Context is an author
-property; actual default visibility follows the View. Source-owned changes use
+Use --description for discovery. Omitted fields stay unchanged. Fix links when
+removing targets. Enabled non-Prompt Defaults need all root/Requires files
+installed locally; Views only filter explicit queries. Source-owned changes use
 ntn-skills-sync.
 
 Native writes verify complete text, code, links and structure; formatting may

@@ -1,13 +1,13 @@
 ---
 name: verify-ntn-skills
-description: "定位 ntn-skills 当前实现、公共 CLI 与独立安装的验证责任。按 AH-1188 的合同和时间线选择独立领域；修改验证入口、回执或 CLI/SDK/Pi 交接时使用。"
+description: "定位 ntn-skills 当前实现、公共 CLI 与独立安装的验证责任。按 AH-1370 的单轨合同和实际影响范围选择独立领域；修改验证入口、回执或 CLI/SDK/Pi 交接时使用。"
 ---
 
 # ntn-skills 验证路由
 
 从 [当前合同索引](../../../docs/verification-contracts.md) 选择当前 C/T 验收项，再按 [current-convergence](features/current-convergence.md) 进入已有执行配方。本入口不负责替代管理或消费实现，也不负责用受控测试证明真实 Notion、安装包或 Pi 已完成。
 
-当前合同是 Notion 长期 SSOT、最新内容、普通消费远端 0 写。git-only、mixed、native 共用严格 Content 描述符；保留当前 revision/hash、权限、完整树、请求预算及必要在途状态。
+当前合同以 Notion 为管理权威，CLI/core 持有唯一真实文件 Store、消费合同与独立用户消费服务。Default 完整根与 Requires 就绪后发布本地 V 和受管软链 S，Broker 在下一独立输入接纳 V；非 Default 保持明确远端发现和按需消费。Builtin 随包离线使用。git-only、mixed、native 保留严格 Content、revision/hash、权限、完整树、请求预算与必要在途状态。
 
 | 改变的行为 | 主要入口 | 实际证明范围 |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ description: "定位 ntn-skills 当前实现、公共 CLI 与独立安装的验�
 | unknown、partial 和有限对账 | [操作恢复](../verify-notion-operation-recovery/SKILL.md) | Profile/resource 的当前边界；完整 writer 单列 |
 
 Broker 的 verify-notion-agent-workflows 负责自然用户旅程、混合来源选路及真实模型管理闭环；验证指引与私有判据不得预加载给被测模型。
-Broker 的 verify-notion-skills-integration 负责双仓开发隔离及 CLI→SDK→Pi 的实际交接；AH-1197 管两机持续同步，AH-637 管 Mini 独立验收，AH-1198 汇总当前真实时间线。AH-1063 只作其版本的历史 Pro 基线。OMP/Tern 沿 AH-272 延期。
+Broker 的 verify-notion-skills-integration 负责双仓开发隔离及 CLI→SDK→Pi 的实际交接；AH-1360 收敛必要验证，AH-1375 负责双仓 next、Pro/Mini/imile-win 普通入口、文档与最终残留审计。历史安装结果不代替本轮实际加载与会话接纳。OMP/Tern 扩展和空闲热接纳仍延期。
 
 ## Launch
 
@@ -66,7 +66,7 @@ Broker 无 enabled Notion source 时不注入目录／工具／系统指导，�
 
 沿 [结果回执](../../../docs/verification-contracts.md#结果回执) 将合同、场景、run、命令、源码/加载字节和原件 hash 连起来。复用现有输出，标 passed / failed / blocked / not_run、剩余缺口及复验关系。模型、真实 Store、受控服务、安装、live 和 natural 分层；partial 不算完整通过。
 
-没有请求计数不报 0 HTTP；metadata 通过不报全文；目标通过不报全库清理。无需内容版本、多层签收或不可变证据链。
+没有请求计数不报 0 HTTP；metadata 通过不报全文；目标通过不报全库清理。总成本包括独立服务的观察、安装、重试与恢复；记录真实制品和引用身份，不另建结果数据库或重复的产品状态。
 
 Trash 恢复按 [单条命令验收](features/current-convergence.md#单条命令恢复已完成的投影)
 执行：先清生成正文再 trash 整个已完成 Skill，靠一次公开 --restore 恢复并完整
@@ -76,4 +76,4 @@ Trash 恢复按 [单条命令验收](features/current-convergence.md#单条命�
 
 复用 [harness Cleanup](references/harness.md#cleanup) 的自有范围与系统 Trash。当前未完成操作所需状态暂留，完成或明确放弃后有界回收。保留当前唯一字节；历史 pin 不成为永久保留根。
 
-各域按本次合同停止，不把历史 Done 重计当前通过。AH-1188 是唯一当前主线；AH-498/500/516/1063 保留原版本及范围的历史证据。Skill 作者检查与独立冷启动使用分开，未执行后者记 instruction_evaluation:not_run。
+各域按 AH-1370 的九项必做工作与实际影响范围停止，不把历史 Done 重计当前通过；历史结果保留原版本和范围。一次性转换先保全唯一作者内容、有效引用与未结管理意图，完成后删除转换器和旧运行入口。Skill 作者检查与独立冷启动使用分开，未执行后者记 instruction_evaluation:not_run。

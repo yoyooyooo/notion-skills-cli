@@ -1,17 +1,17 @@
 # current-convergence：最新态收敛旅程
 
-主要入口：[verify-ntn-skills](../SKILL.md)。按 [AH-1188 当前合同/场景](../../../../docs/verification-contracts.md) 选择必要配方；[产品合同](../../../../docs/current-contract.md) 定义唯一当前协议。下列六组是既有执行配方，不是全部场景的通过结果。复用 fixture、命令和领域 Skill，不新增总 runner。
+主要入口：[verify-ntn-skills](../SKILL.md)。按 [AH-1370 当前合同/场景](../../../../docs/verification-contracts.md) 选择必要配方；[产品合同](../../../../docs/current-contract.md) 定义唯一当前协议。下列六组是既有执行配方，不是全部场景的通过结果。复用 fixture、命令和领域 Skill，不新增总 runner。
 
 ## 范围与顺序
 
 | 组 | 要证明的当前结果 | owner | 不能混同 |
 | --- | --- | --- | --- |
-| 1 | 当前完整树、消费及独立文本投影 | AH-1190/1194；投影 AH-501/1141 | exact bytes、Notion 全文、全库覆盖 |
-| 2 | 本次必要的状态升级与有限清退 | AH-1194 | 目标 inspect、完整 census、真实清理 |
-| 3 | 唯一当前路径与普通消费 0 写 | AH-1190/1194 | 源码、公开命令、安装产物 |
-| 4 | 当前管理意图有限恢复 | AH-1194 | 受控整树恢复、partial 拒绝和真实业务恢复 |
-| 5 | HTTP、字节、分页与取消有界 | AH-503 | TTL 命中、metadata 复核、body 读取 |
-| 6 | 两机配对安装、持续同步与真实 Pi | AH-1197/AH-637/AH-1198 | 准备、投递、模型实际使用 |
+| 1 | 当前完整树、消费及独立文本投影 | AH-1371/1136/1340 | exact bytes、Notion 全文、全库覆盖 |
+| 2 | 本次必要的状态升级与有限清退 | AH-1374/1375 | 目标 inspect、完整 census、真实清理 |
+| 3 | 唯一当前路径与普通消费 0 写 | AH-1371/1361 | 源码、公开命令、安装产物 |
+| 4 | 当前管理意图有限恢复 | AH-1361/1375 | 受控整树恢复、partial 拒绝和真实业务恢复 |
+| 5 | HTTP、字节、分页与取消有界 | AH-1372/1360 | TTL 命中、metadata 复核、body 读取 |
+| 6 | 三机配对安装、普通入口与真实 Pi | AH-1373/1375 | 准备、投递、模型实际使用 |
 
 本次涉及日用投影时，对账实际集合：Source 日用的真实上游成员、Skill 日用与 Default Context 的并集。日用 Skill 主文与选中的阅读文档正文由 AH-501/AH-1141 验收；Source 默认仅 Markdown，排除测试、fixture、依赖和生成目录，完整 Git 消费树不受投影过滤影响。非日用内容与额外二进制呈现后置；不删除 agent-kit 主路径的 Skill。日用不等于全部进入 Default Context，OMP/Tern 宿主适配仍延期。
 
@@ -176,9 +176,9 @@ bun test packages/core/test/request-budget.test.ts packages/core/test/request-en
 - 子任务、重试与排队共享 invocation 预算；取消后无迟到派发。不同权限/scope 不借用共享请求。
 - 无变化写 0。未知或截断的 wire ledger 不填 0；不延 TTL、提预算或删文件来变绿。
 
-## 6. 当前两机日用
+## 6. 当前三机日用
 
-AH-1197 配对当前 CLI/SDK/Broker 并核两机 next 的实际加载字节；AH-637 做 Mini 自身凭据与空状态的独立验收。独立包测试离开 checkout；worktree 日用另外记录。复用现有 integration，不用开发 override 或旧包兼容路径冒充。
+AH-1375 配对当前 CLI/SDK/服务/Broker 并核 Pro、Mini、imile-win 普通入口的实际 next 加载字节、服务与 Store；imile-win 的 root 本地/Builtin profile 单独验收，不借用另一用户凭据。独立包测试离开 checkout；现有 Pro/Mini worktree 专项另记其实际覆盖。复用现有 integration，不用开发 override 或旧包兼容路径冒充。
 
 完成自然查找→选用→子文档读取，再按当前已具备的管理/单文件导出能力继续消费。检查实际模型输入、必要全文、去重和成本；mock、准备稿或 enqueue 不是投递。未接通的内容管理不能由 Profile 改动代称。
 
@@ -191,7 +191,7 @@ AH-1197 配对当前 CLI/SDK/Broker 并核两机 next 的实际加载字节；AH
 不能靠提示里塞命令、手填机器字段或
 外部 Agent 事后补写取得通过。独立安装加载字节和实际 Notion/Pi 回执都须留存。
 
-按 [当前合同索引](../../../../docs/verification-contracts.md) 选择需要真实运行的旅程。AH-1198 的普通日用代表范围包括固定任务、主动最新、查看不采用、连续故障续聊、开关变化、本地充分负例与两机后续更新。AH-1196 负责自然任务和工具必要性；受控 provider 不充自然模型。无需逐 Skill 重跑全部矩阵。
+按 [当前合同索引](../../../../docs/verification-contracts.md) 选择需要真实运行的旅程。本轮普通日用代表范围包括本地 Default、非 Default 按需消费、固定任务、下一独立输入接纳、开关变化、离线读取和原会话恢复；实际 provider 输入与服务全窗口成本分别取证。自然任务和工具必要性由既有 workflow Skill 验，受控 provider 不充自然模型。无需逐 Skill 重跑全部矩阵。
 
 T24 分别保留双库选择和消费、跨库完整引用、Source 原操作续接三条真实旅程的回执，每条只证明索引声明的切片。首次建库单列 native-onboarding 及其独立 fresh grader；初始化原操作续建沿 [Library 恢复合同](../../../../docs/library-roots.md#interrupted-setup-and-writes) 单列验收，保留原 Store、parent、operation 和实际续建读回。
 
@@ -199,6 +199,6 @@ T24 分别保留双库选择和消费、跨库完整引用、Source 原操作续
 
 每组标实际范围、passed / failed / blocked / not_run、缺口和 owner。观测违约为 failed；缺实现/输入/访问为 blocked；没执行为 not_run。partial 不报完整通过。
 
-用 [当前回执](../../../../docs/verification-contracts.md#结果回执) 汇总准确候选和原件。AH-498/500/516/1063 只保留历史范围，AH-1188/AH-1198 收口本轮。范围内失败回所属 owner 修复并重验，不记成后续后宣布完成。
+用 [当前回执](../../../../docs/verification-contracts.md#结果回执) 汇总准确候选和原件。历史 Issue 只保留原范围，AH-1360/1375 收口本轮 AH-1370。范围内失败回所属 owner 修复并重验，不记成后续后宣布完成。
 
 沿 [harness Cleanup](../references/harness.md#cleanup) 回收自有派生物；当前未完成意图必要状态暂留，唯一内容先移交，本地移除进入系统 Trash。

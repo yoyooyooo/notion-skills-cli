@@ -8,6 +8,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url))
 const featureRoot = ".cursor/skills/verify-ntn-skills/features"
 const ordinaryWorkflowPi = "pi --provider magpie --model group/worker --thinking high"
 const cacheReuseScenarios = [
+  "local-distribution",
   "http-warm-restart",
   "http-warm-directory-expired",
   "http-smart-revalidate",
@@ -67,7 +68,7 @@ const scenarioSchema = Schema.Struct({
 })
 const mapSchema = Schema.Struct({
   version: Schema.Literal(2),
-  main_issue: Schema.Literal("AH-1188"),
+  main_issue: Schema.Literal("AH-1370"),
   domains: Schema.Array(domainSchema),
   external_domains: Schema.Array(
     Schema.Struct({

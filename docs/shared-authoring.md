@@ -189,8 +189,10 @@ the directory observation's freshness separate from exhaustive coverage.
 
 For compact readback evidence, retain page/ref, snapshot, path, source, content
 bytes/hash, completeness and effects. Check content itself, not serialized
-metadata keywords. Default Context is an author property; the selected View
-determines actual default discovery.
+metadata keywords. Default Context is an author property. The independent
+consumer service publishes a Default only after its complete root and Requires
+files are installed; Pi adopts the resulting local view at the next independent
+input. Explicit View queries do not control Default membership.
 
 All native writes share [the native contract](current-contract.md#files-and-main-file-descriptors),
 including explicit native import and Source takeover. Normal LF/CRLF and terminal
