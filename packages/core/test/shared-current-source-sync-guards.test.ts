@@ -573,7 +573,7 @@ test.each([
   },
 )
 
-test("Source sync guard keeps published content ready when projection fails and settles it before another upstream check", async () => {
+test("Source sync guard rejects a new generation during projection recovery and lets the original settle before another upstream check", async () => {
   const h = await syncFixture()
   h.moveHead(secondCommit)
   h.f.failNext({ kind: "append", outcome: "accepted" })
@@ -591,6 +591,22 @@ test("Source sync guard keeps published content ready when projection fails and 
   expect(pendingSyncKeys(h.f)).toHaveLength(1)
   const checked = h.checks.length
   h.moveHead(thirdCommit)
+  const originalPending = structuredClone(
+    [...h.f.json.entries()].filter(([key]) => key.startsWith("operations/current-source-sync/")),
+  )
+  h.f.clearCalls()
+  const nextGeneration = await h.f.run(
+    h.use(
+      syncCurrentSources(library, { ...withProjection, execution_id: "another-fixed-generation" }),
+    ),
+  )
+  expect(nextGeneration.status).toBe("blocked")
+  expect(single(nextGeneration)).toMatchObject({ error: { code: "CURRENT_SOURCE_SYNC_CONFLICT" } })
+  expect(h.f.mutations()).toEqual([])
+  expect(h.checks).toHaveLength(checked)
+  expect(
+    [...h.f.json.entries()].filter(([key]) => key.startsWith("operations/current-source-sync/")),
+  ).toEqual(originalPending)
   const resumed = await h.f.run(
     h.use(syncCurrentSources(library, { ...withProjection, mode: "changed" })),
   )

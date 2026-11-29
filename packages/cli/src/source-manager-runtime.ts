@@ -13,6 +13,10 @@ import {
   validateCurrentSourceSyncCommand,
 } from "../../core/src/shared-current-source-sync.ts"
 import type { SourceManagerCommand } from "./source-manager-transport.ts"
+import {
+  decodeSourceAdministrationRequest,
+  runSourceAdministration,
+} from "./source-manager-administration.ts"
 import { runRuntimeOperation, type OperationOptions } from "./operation-runtime.ts"
 
 /** Fixed entry only: validated host/generation/Store binding supplies this scope.
@@ -42,6 +46,16 @@ export function runBoundSourceManagerCommand(
             ),
           ),
           Effect.map(({ result }) => result),
+          Effect.provideService(SourceManagerExecution, execution),
+        ),
+      options,
+    )
+  }
+  if (command.action === "admin") {
+    const input = decodeSourceAdministrationRequest(command.input)
+    return runRuntimeOperation(
+      () =>
+        runSourceAdministration(input).pipe(
           Effect.provideService(SourceManagerExecution, execution),
         ),
       options,

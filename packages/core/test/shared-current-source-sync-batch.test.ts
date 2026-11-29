@@ -576,7 +576,7 @@ test("a failed parent checkpoint keeps its completed Source pending until the or
   expect(h.f.json.has(batchEntry[0])).toBe(false)
 })
 
-test("overlapping sync on the same Store and library reports retryable without a second write", async () => {
+test("overlapping sync generations on the same Store and library report retryable without a second write", async () => {
   const h = await batchFixture(["alpha", "beta"])
   const entered = Latch.makeUnsafe(false),
     release = Latch.makeUnsafe(false)
@@ -591,7 +591,10 @@ test("overlapping sync on the same Store and library reports retryable without a
           })
           return yield* Effect.gen(function* () {
             yield* entered.await
-            const overlapping = yield* syncCurrentSources(library, h.request)
+            const overlapping = yield* syncCurrentSources(library, {
+              ...h.request,
+              execution_id: "another-fixed-generation",
+            })
             expect(overlapping.status).toBe("retryable")
             expect(currentSourceSyncExitCode(overlapping)).toBe(75)
             expect(overlapping.results).toHaveLength(2)
