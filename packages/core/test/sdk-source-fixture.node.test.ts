@@ -105,6 +105,39 @@ async function settled(source: Source, count: number) {
 
 const sha256 = (value: Uint8Array) => createHash("sha256").update(value).digest("hex")
 
+test("a rejected consumer startup still closes the owned HTTP source and retains the first error", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "sdk-source-startup-failure-")))
+  const source = await startSdkSourceFixture(sample(), join(directory, "requests.jsonl"))
+  const response = await fetch(source.origin + "/v1/users/me")
+  expect(response.status).toBe(200)
+  await response.arrayBuffer()
+  let startupError: unknown
+  try {
+    await source.startConsumer(
+      {
+        ...process.env,
+        NTN_SKILLS_HOME: join(directory, "store"),
+        NTN_SKILLS_CONFIG_HOME: join(directory, "config"),
+        NTN_SKILLS_CACHE_HOME: join(directory, "cache"),
+        NTN_SKILLS_SCHEDULER_ROOT: join(directory, "scheduler"),
+      },
+      { entrypoint: join(directory, "missing-entrypoint.mjs") },
+    )
+  } catch (error) {
+    startupError = error
+  }
+  expect(startupError).toBeInstanceOf(Error)
+  expect(String(startupError)).toContain("Owned consumer service exited before readiness")
+  await expect(source.close()).rejects.toBe(startupError)
+  await expect(source.close()).rejects.toBe(startupError)
+  await expect(
+    fetch(source.origin + "/v1/users/me", { signal: AbortSignal.timeout(1000) }),
+  ).rejects.toThrow()
+  expect(source.requests).toHaveLength(1)
+  expect(source.requests[0].closed_monotonic_ns).not.toBeNull()
+  console.info(JSON.stringify({ controlledSourceEvidence: directory, startupRejected: true }))
+})
+
 test("fixed manager fixtures bind private tools to the exact selected executable bytes", async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "sdk-manager-tools-")))
   const execute = promisify(execFile)
@@ -217,7 +250,7 @@ test("materialization facts preserve two missing-owner initial states and an unt
   const legacy = materializationServiceFacts(
     fixture,
     "http://127.0.0.1:43210/upstream.git",
-    "legacy-members",
+    "unprepared-members",
   )
   const root = legacy.sample.notion.skills.find((row: { id: string }) => row.id === "old-page-root")
   expect(root.properties.Content.rich_text).toEqual([])
@@ -239,7 +272,7 @@ test("materialization facts preserve two missing-owner initial states and an unt
   const legacySource = materializationServiceFacts(
     fixture,
     "http://127.0.0.1:43210/upstream.git",
-    "legacy-source",
+    "unprepared-source",
   )
   expect(legacySource.sample.notion.sources[0].properties.Status.select.name).toBe("applied")
   expect(
@@ -332,8 +365,8 @@ test("the real materialization generator produces Source and relation facts acce
   sample.source_materialization.members[0].description = description
   for (const initial of [
     "source-only",
-    "legacy-members",
-    "legacy-source",
+    "unprepared-members",
+    "unprepared-source",
     "manifest-growth",
     "native-root",
   ]) {
@@ -347,7 +380,9 @@ test("the real materialization generator produces Source and relation facts acce
     )
     const registration = parseMaterializationRegistration(facts.sample.notion.library, source)
     expect(registration.definition.source_id).toBe(facts.source_id)
-    expect(registration.state.state).toBe(initial === "legacy-source" ? "uninitialized" : "ready")
+    expect(registration.state.state).toBe(
+      initial === "unprepared-source" ? "uninitialized" : "ready",
+    )
     if (initial !== "source-only") {
       const library = facts.sample.notion.library
       const metadataOnly = {
@@ -472,7 +507,7 @@ test("the real materialization generator produces Source and relation facts acce
         JSON.parse(parts.map((part: { text: { content: string } }) => part.text.content).join("")),
       ).toEqual({ version: 1, plan: facts.plan })
     }
-    if (initial === "legacy-members") {
+    if (initial === "unprepared-members") {
       const root = facts.sample.notion.skills.find(
         (row: { id: string }) => row.id === facts.members[0].legacy_page_id,
       )

@@ -12,7 +12,7 @@
     "packages/core/test/notion-mcp-credential-store.node.test.ts": "0b08a58f2a36f32bfc26804a53378947266dbdf29e3e29b7a9c7aff888eab5a3",
     "packages/core/src/local-locks.ts": "bcddcc5864cf7aa99c30094bdb5082bc571e936c2fc524628aa724358c3836be",
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
-    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+    "packages/cli/src/consumer-service.ts": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
     "packages/cli/test/consumer-service-client.node.test.ts": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2",
@@ -769,5 +769,16 @@
     ],
     "scope": "Reviewed the SDK4 remote call through IPC2 consumerServiceRequest, daemon handle/remoteOperation and private contentSearch to the unchanged core waitForFlight/authorize owner. The client presents authorization-open events and retires UI on close or terminal; callback bytes and credentials never cross the socket. Each foreground deadline or disconnect closes only its own core waiter. Last-waiter loss, late callback, service stop, a failed first presentation with a surviving second waiter, and independent Default production are exercised with actual daemon and loopback OAuth HTTP. Stream parsing rejects old JSON, wrong owner/version, duplicate terminals, invalid UTF-8 and extra frames. AuthAcquisition and RefreshRotation finite domains, transitions, complete rules, configurations and core guard mutations are unchanged. IPC framing/UI/process behavior is not promoted to a finite-model property.",
     "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
+  },
+  "ah1370_lazy_sqlite_and_fixture_review": {
+    "reviewed_from": "418bd3754afd773071322698c88054a5d95d44c6",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+        "after": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809"
+      }
+    ],
+    "scope": "Reviewed the actual diff: native SQLite loads only at the existing database constructors. The service owner transaction, producer lifetime, distribution transaction, authorization and publication guards are unchanged. Import-only SDK/management/ref and offline CLI entry points no longer initialize SQLite; the warning-suppression workaround is removed. The existing native service regression now also rejects a second live owner before testing SIGKILL recovery. The controlled Source fixture retains a failed consumer startup while awaiting all owned consumer shutdowns, releasing held requests and closing its HTTP listener; its new actual missing-entrypoint test verifies the original error and closed listener. Renamed fixture scenarios describe unprepared current registered facts and add no compatibility alias. Only mapped, inspected source identities change. Finite models, configuration and rule inventories, mutation targets and tool pins are unchanged. Loading-time behavior and fixture cleanup are concrete regressions, not additional finite-model properties or proof of a new formal run."
   }
 }

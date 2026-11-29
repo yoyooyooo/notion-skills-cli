@@ -101,8 +101,8 @@
     "packages/core/src/shared-source-member-discovery.ts": "0ea680924b3f5e0496c73768c2b2cdbcb940c4aa70c3f9db0ed3e75211004f77",
     "packages/core/test/shared-source-materialization-legacy-registration.test.ts": "16366199dd23b3f227e8aabfa4bd8a9e11e3c3237a4f385532444b021ace33c7",
     "packages/core/test/shared-source-materialization-invalidation.test.ts": "8e5e48b1cf392bfd5949fa8363148c19d0007f4155269e2a7d15a2ee2f615252",
-    "packages/core/test/sdk-source-fixture.node.test.ts": "4a05f8d7c91c77e16f96aee88ce8f6d05b080f634f13c3f94c669660a2d544c0",
-    "scripts/sdk-source-fixture.mjs": "08a2154d931523ea9cbbfd9d2f2a500134aac70ea56b37a66ce1f196812cccaf",
+    "packages/core/test/sdk-source-fixture.node.test.ts": "69abf29ee9f88d95d6ed109cba03948e4e0738f8b81dbdf6a3f1c7cfd7798b63",
+    "scripts/sdk-source-fixture.mjs": "49b345dfd177acb1f5199e3f0c99538edc20fbb5f145bf4d9f2a64f440d5c6c3",
     "scripts/sdk-fixture.ts": "a0fb7ec3dd9c49ba02514f2f83e92957b1a13f098f9cd2985974fbbf020dd9d6",
     "packages/core/test/shared-source-manager-dispatch.node.test.ts": "8eb4d3afe0581baab31b478f736fe26699241e3755a6071ed10a15b69dba98fb",
     "packages/cli/test/current-projection.test.ts": "741b724d440cd0c779908a1d7938f6cc93a8b921413c1a62a5f72eb1cd9e1c27",
@@ -124,19 +124,19 @@
     "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
     "packages/core/test/shared-source-directory.test.ts": "4b3d600ed4d25112f63d6647a5d0323f74b07b9b5cfedce4437b3124ce385c23",
     "packages/core/test/source-git-runtime.test.ts": "2687b96d0bfba82ed3f5f454454ae50d84e5aad90f4fe694c2b1a136a8f02165",
-    "packages/core/src/local-distribution.ts": "18bba0dc0715c48f13e3b5eee5e4378aff96ffb543db31892a31af54bc0cd52b",
+    "packages/core/src/local-distribution.ts": "93c8fcb43b45c0ed120a3e669f6b4833c8dfee1df17172174ce9c36597f371b6",
     "packages/core/src/artifact-files.ts": "e596aad7732be8c83eb4d521363f03473df5a01c2c59cd2d6f39bc201ed796fb",
     "packages/core/src/target-observer.ts": "f1da741054f97dacac143f20d60abc0e31e6c6e5b172d89b8d97e0a63bbb6025",
     "packages/core/src/default-context-veto.ts": "dd46de884a30c1219e2cc7b0c56b6318400d95ba0a90548be5bc72224220033a",
     "packages/core/test/local-distribution.node.test.ts": "7100f909100caea4f5b0fbf01299e1ea4ee2e1c6f93c3fb7a0a3caff73815c30",
     "packages/core/test/target-observer.test.ts": "ef88ff7d70d2d6c02e22ed322cc45eef765db290beb139a32321fcd5a1756b82",
-    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+    "packages/cli/src/consumer-service.ts": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
     "packages/cli/src/consumer-service-paths.ts": "2564039a373f5a329c926f6e630d42031833f54bb7ce00d7ca2fa589468cb2fd",
     "packages/cli/src/consumer-handoff.ts": "2c2e819844902443cadbe249646b36b71efe61b900f9a82f835afece39b39701",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
-    "packages/cli/test/consumer-service.node.test.ts": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40",
+    "packages/cli/test/consumer-service.node.test.ts": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621",
     "scripts/formal_mutation_result.py": "188d345146765189591c7d1bd7e8265a244b294d606dda61214a5bdf222e8c85",
     "scripts/formal-runner-contract.test.mjs": "72922664700313ffa1693d88b130e2e86c56763bf2b5bb090c06819cb22149c0",
     "packages/cli/test/consumer-service-client.node.test.ts": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2",
@@ -3318,5 +3318,36 @@
       }
     ],
     "scope": "Two real SQLite restart tests now use only the canonical v2 candidate address and payload. They preserve scope-conflict rejection, cross-process persistence, frozen management intent and retirement independence. The capacity regression checks real system Trash on macOS; on platforms without that capability it requires RETENTION_UNAVAILABLE and unchanged original bytes. Both branches require the exact candidate preview, preserved pending intent and refusal of a new address at zero capacity. No production code, finite model, rule or mutation expectation changes. Passing controlled replay and final CI remain separate receipts."
+  },
+  "ah1370_lazy_sqlite_and_fixture_review": {
+    "reviewed_from": "418bd3754afd773071322698c88054a5d95d44c6",
+    "changed_files": [
+      {
+        "path": "packages/core/src/local-distribution.ts",
+        "before": "18bba0dc0715c48f13e3b5eee5e4378aff96ffb543db31892a31af54bc0cd52b",
+        "after": "93c8fcb43b45c0ed120a3e669f6b4833c8dfee1df17172174ce9c36597f371b6"
+      },
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+        "after": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40",
+        "after": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621"
+      },
+      {
+        "path": "packages/core/test/sdk-source-fixture.node.test.ts",
+        "before": "4a05f8d7c91c77e16f96aee88ce8f6d05b080f634f13c3f94c669660a2d544c0",
+        "after": "69abf29ee9f88d95d6ed109cba03948e4e0738f8b81dbdf6a3f1c7cfd7798b63"
+      },
+      {
+        "path": "scripts/sdk-source-fixture.mjs",
+        "before": "08a2154d931523ea9cbbfd9d2f2a500134aac70ea56b37a66ce1f196812cccaf",
+        "after": "49b345dfd177acb1f5199e3f0c99538edc20fbb5f145bf4d9f2a64f440d5c6c3"
+      }
+    ],
+    "scope": "Reviewed the actual diff: native SQLite loads only at the existing database constructors. The service owner transaction, producer lifetime, distribution transaction, authorization and publication guards are unchanged. Import-only SDK/management/ref and offline CLI entry points no longer initialize SQLite; the warning-suppression workaround is removed. The existing native service regression now also rejects a second live owner before testing SIGKILL recovery. The controlled Source fixture retains a failed consumer startup while awaiting all owned consumer shutdowns, releasing held requests and closing its HTTP listener; its new actual missing-entrypoint test verifies the original error and closed listener. Renamed fixture scenarios describe unprepared current registered facts and add no compatibility alias. Only mapped, inspected source identities change. Finite models, configuration and rule inventories, mutation targets and tool pins are unchanged. Loading-time behavior and fixture cleanup are concrete regressions, not additional finite-model properties or proof of a new formal run."
   }
 }

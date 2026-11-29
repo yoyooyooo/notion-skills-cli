@@ -12,7 +12,7 @@
 node scripts/sdk-fixture.ts --outdir /absolute/owned/materialization-fixture --catalog --materialization
 ~~~
 
-固定 manager 使用本轮自己的 canonical Store、固定包 generation、私有 credentials 和明确的 Library/Source allowlist。受控服务的 loopback origin 只能写在固定 manager 配置里；客户端请求不能选择远端 URL、执行文件、凭据或 Store。第二客户端使用独立 NTN state/config/cache、Broker cache 和 Pi session，仅共享固定 manager binding 和远端事实。manager 与消费者使用不同受控凭据，两个消费者可以使用同一只读凭据。生产 Manager 的 Store 不能作为测试输入。
+固定 manager 使用本轮自己的 canonical Store、固定包 generation、私有 credentials 和明确的 Library/Source allowlist。受控服务的 loopback origin 只能写在固定 manager 配置里；客户端请求不能选择远端 URL、执行文件、凭据或 Store。第二客户端使用独立 CLI Store、config/cache 和 Pi session，仅共享固定 manager binding 和远端事实。manager 与消费者使用不同受控凭据，两个消费者可以使用同一只读凭据。生产 Manager 的 Store 不能作为测试输入。
 
 ## Doctor
 
@@ -134,9 +134,9 @@ blocked 后消费者鉴权失败，以及取得回执后的实际 abort。实际
 
 | 初态 | 必须保留及新增的事实 | 必须检查的负面结果 |
 | --- | --- | --- |
-| `legacy-members` | 已声明三个 Contributions；root 与真实 Requires 两行的 Content/Current State 属性存在且值为空；沿原 Skill ID、physical page、Main File ID 物化两者 | 第三个 legacy sibling 仍未初始化；人工 Enabled/Default Context/Requires/Members 不变 |
+| `unprepared-members` | 已声明三个 Contributions；root 与真实 Requires 两行的 Content/Current State 属性存在且值为空；沿原 Skill ID、physical page、Main File ID 物化两者 | 第三个 legacy sibling 仍未初始化；人工 Enabled/Default Context/Requires/Members 不变 |
 | `source-only` | 已有 Source 注册和完整 Git plan；没有该成员 Skill 行；第一次明确引用建立唯一成员 | 新候选不冒充有 physical page 的 ContentRecord；无同名替代、无全仓成员展开 |
-| `legacy-source` | Source Status=applied，Content/Contributions/Operation 为空，Last Revision 是原 Git commit；旧 Skill 用 Origin 和额外 Source Member 字段关联 | 旧 revision 只冻结 accepted commit，不能充当 current plan；不拿旧 ZIP/生成正文推断当前字节；保留旧行身份，不丢 Requires |
+| `unprepared-source` | Source Status=applied，Content/Contributions/Operation 为空，Last Revision 是原 Git commit；旧 Skill 用 Origin 和额外 Source Member 字段关联 | 旧 revision 只冻结 accepted commit，不能充当 current plan；不拿旧 ZIP/生成正文推断当前字节；保留旧行身份，不丢 Requires |
 | `manifest-growth` | 已 ready 的 M 与新请求 R 合并；完整旧 manifest/Contributions 保留；accepted commit 固定 | Source revision 改变后 M 的 descriptor 也对应新 revision；不顺便物化 unready sibling |
 
 已有 Contributions 是声明集合，不能当成全部 ready。管理写集合是已有可消费成员 M 与本次 R；未初始化但已声明的 sibling 仍保留其声明和原行。完整 apply/refresh 仍按其完整集合合同工作，不能拿一次局部物化覆盖 Source 的其他贡献。

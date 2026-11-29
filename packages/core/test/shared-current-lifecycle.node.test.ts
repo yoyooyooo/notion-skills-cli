@@ -33,14 +33,9 @@ const samples = [
 ]
 
 async function child(source: string) {
-  // Native SQLite is experimental on the supported Node 22 line; keep runtime errors visible.
-  const worker = spawn(
-    process.execPath,
-    ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", source],
-    {
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  )
+  const worker = spawn(process.execPath, ["--input-type=module", "-e", source], {
+    stdio: ["ignore", "pipe", "pipe"],
+  })
   let stdout = "",
     stderr = ""
   worker.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -64,6 +59,7 @@ test.each([
   const result = await child(
     `const module = await import(${JSON.stringify(new URL(file!, core).href)});
 if (typeof module[${JSON.stringify(entry)}] === 'undefined') throw Error('Missing current entry');
+if (process.moduleLoadList.includes('NativeModule node:sqlite')) throw Error('Import-only initialization loaded native SQLite');
 console.log('loaded');`,
   )
   expect(result, JSON.stringify(result)).toMatchObject({

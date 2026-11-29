@@ -26,7 +26,7 @@
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/core/test/shared-immutable-read.test.ts": "7f5d980fbfcfb381327b565c48c8928e8c62ac76184bb18f4b0f04b640113658",
     "packages/core/test/sdk-immutable-read.node.test.ts": "1299fc1040200740bfe86723fe1492b33ac44811d0b343a7bcf5a5a8bee87fd2",
-    "scripts/sdk-source-fixture.mjs": "08a2154d931523ea9cbbfd9d2f2a500134aac70ea56b37a66ce1f196812cccaf",
+    "scripts/sdk-source-fixture.mjs": "49b345dfd177acb1f5199e3f0c99538edc20fbb5f145bf4d9f2a64f440d5c6c3",
     "vitest.config.ts": "6c09c15c30f5101e877e73f3e61b3564551a36771dee9c39419813f6775df303",
     "packages/core/src/shared-current-resource.ts": "6e2ccfacd1bcdc1955c9a6d084e59f95178b4c07b0e3f3ae596ad483f255c4d8",
     "packages/core/test/shared-current-fixture.ts": "6d22c8459b7629a97d44754f68e4cf9e478f3857e04a94950245033f8cb98862",
@@ -43,8 +43,8 @@
     "packages/core/src/shared-source-member-discovery.ts": "0ea680924b3f5e0496c73768c2b2cdbcb940c4aa70c3f9db0ed3e75211004f77",
     "packages/core/test/shared-source-directory.test.ts": "4b3d600ed4d25112f63d6647a5d0323f74b07b9b5cfedce4437b3124ce385c23",
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
-    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
-    "packages/cli/test/consumer-service.node.test.ts": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40"
+    "packages/cli/src/consumer-service.ts": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
+    "packages/cli/test/consumer-service.node.test.ts": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621"
   },
   "models": {
     "SharedProducer": {
@@ -787,5 +787,26 @@
     ],
     "scope": "The real private service-operation Scope is now the immutable-runtime-scope mutation boundary. A public IPC waiter cannot close an accepted daemon producer. The resource request absolute deadline also survives service queue delay: expiry before dequeue starts no acquisition; an active expiry closes its own operation under the original sharing policy, not unrelated shared work. Fixed same-owner relative resolution uses the existing local reader and never starts the service. IPC2 foreground search cancellation owns only its search waiter. Actual service totals identify their Notion REST scope and do not claim OAuth/MCP HTTP is zero. RequestAdmission and SharedProducer transitions, complete configurations and rules remain unchanged; socket framing, queue clocks and OS resources are concrete test obligations.",
     "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
+  },
+  "ah1370_lazy_sqlite_and_fixture_review": {
+    "reviewed_from": "418bd3754afd773071322698c88054a5d95d44c6",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+        "after": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40",
+        "after": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621"
+      },
+      {
+        "path": "scripts/sdk-source-fixture.mjs",
+        "before": "08a2154d931523ea9cbbfd9d2f2a500134aac70ea56b37a66ce1f196812cccaf",
+        "after": "49b345dfd177acb1f5199e3f0c99538edc20fbb5f145bf4d9f2a64f440d5c6c3"
+      }
+    ],
+    "scope": "Reviewed the actual diff: native SQLite loads only at the existing database constructors. The service owner transaction, producer lifetime, distribution transaction, authorization and publication guards are unchanged. Import-only SDK/management/ref and offline CLI entry points no longer initialize SQLite; the warning-suppression workaround is removed. The existing native service regression now also rejects a second live owner before testing SIGKILL recovery. The controlled Source fixture retains a failed consumer startup while awaiting all owned consumer shutdowns, releasing held requests and closing its HTTP listener; its new actual missing-entrypoint test verifies the original error and closed listener. Renamed fixture scenarios describe unprepared current registered facts and add no compatibility alias. Only mapped, inspected source identities change. Finite models, configuration and rule inventories, mutation targets and tool pins are unchanged. Loading-time behavior and fixture cleanup are concrete regressions, not additional finite-model properties or proof of a new formal run."
   }
 }

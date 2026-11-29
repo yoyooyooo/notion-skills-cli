@@ -19,7 +19,7 @@
     "packages/core/test/notion-mcp-client.test.ts": "05d4ec7de65e1b7bd815e89a1a7f89a2ddc7855e1d2a4a409d763269b48e8f1f",
     "packages/core/test/sdk-mcp-search.node.test.ts": "f7246d89039f6a0111a8a0b90fd038dae81337e584e7e1cecffe31fe7236b3e0",
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
-    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+    "packages/cli/src/consumer-service.ts": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/test/consumer-service-client.node.test.ts": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2"
   },
@@ -783,5 +783,16 @@
     ],
     "scope": "SDK4 hosted content search uses the single IPC2 consumer service with an absolute foreground deadline and client-owned UI presentation. The daemon retains the core source/credential/current-owner fences, authorization flight and actual search. Foreground disconnect does not cancel another search waiter or independent Default preparation. The actual SDK/daemon loopback tests cover successful authorization, two presentations, failed UI, last-waiter departure, late callback, service stop, noninteractive refusal and deadline expiry. SearchAdmission transitions, finite domains, complete rules, configurations and guard mutations remain unchanged; these transport and UI obligations are concrete implementation checks, not a proof of real Notion indexing or fleet adoption.",
     "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
+  },
+  "ah1370_lazy_sqlite_and_fixture_review": {
+    "reviewed_from": "418bd3754afd773071322698c88054a5d95d44c6",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+        "after": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809"
+      }
+    ],
+    "scope": "Reviewed the actual diff: native SQLite loads only at the existing database constructors. The service owner transaction, producer lifetime, distribution transaction, authorization and publication guards are unchanged. Import-only SDK/management/ref and offline CLI entry points no longer initialize SQLite; the warning-suppression workaround is removed. The existing native service regression now also rejects a second live owner before testing SIGKILL recovery. The controlled Source fixture retains a failed consumer startup while awaiting all owned consumer shutdowns, releasing held requests and closing its HTTP listener; its new actual missing-entrypoint test verifies the original error and closed listener. Renamed fixture scenarios describe unprepared current registered facts and add no compatibility alias. Only mapped, inspected source identities change. Finite models, configuration and rule inventories, mutation targets and tool pins are unchanged. Loading-time behavior and fixture cleanup are concrete regressions, not additional finite-model properties or proof of a new formal run."
   }
 }
