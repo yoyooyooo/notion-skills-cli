@@ -98,7 +98,7 @@ const cli = async (argv: string[], exit = 0) => {
 const rootSchema = await cli(["schema"])
 assert.deepEqual(
   rootSchema.schema.commands.map((command: { name: string }) => command.name).sort(),
-  ["auth", "ctl", "export", "files", "list", "read", "schema", "skills", "use"],
+  ["auth", "ctl", "export", "files", "list", "read", "schema", "service", "skills", "use"],
 )
 for (const path of [["read"], ["use"], ["files"], ["export"], ["ctl", "prepare"]]) {
   const schema = await cli(["schema", ...path])
@@ -290,6 +290,7 @@ let currentProjection
 try {
   env.NOTION_API_TOKEN = "current-cli-owned-token"
   env.NOTION_API_BASE_URL = source.origin
+  await source.startConsumer(env, { entrypoint: executable, node: runtime })
   const importArgs = [
     "ctl",
     "library",
