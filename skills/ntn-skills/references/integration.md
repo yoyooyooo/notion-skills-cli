@@ -1,15 +1,18 @@
 # Discovery and integration
 
-The CLI supplies current metadata and locally selected file trees. Host adapters
-supply startup discovery, activation and native tools. `ntn-skills skills`
+The CLI owns real-file installations and an independent user service for remote
+consumption. Pi adopts the local Default directory into its native Skill registry;
+explicit non-Default discovery uses the service. Host adapters own input acceptance,
+activation and actual provider delivery. `ntn-skills skills`
 discovers the guides included in the CLI package. Reading those guides does not
 configure an adapter or inject remote instructions.
 
 ## Host consumption
 
-Use the host's exact executable argv and library scope. Startup metadata gives
-names, descriptions, stable refs, coverage and freshness without loading bodies.
-If none is supplied, use the entrypoint's metadata discovery.
+Use the host's exact executable argv and Library scope. Default entries come
+from the CLI local V index after complete installation, including Requires.
+The next independent Pi input adopts a changed V; an active follow-up or steering
+message keeps the current activity. Directory metadata alone does not deliver a body.
 
 A complete main body already visible is sufficient for an introduction.
 Read a requested reference from its containing-file ref and selected directory.
@@ -31,7 +34,7 @@ If the user explicitly selects a Notion/team workflow, keep that exact
 source/ref. Read inspects; apply it via Pi `notion_use(ref)` or CLI
 `use REF --library LIBRARY_ID --json`, loading Requires unless already prepared.
 Report unavailable adoption if neither route exists. When the startup directory
-is pending or its View omits this explicitly requested workflow, query the
+is pending or omits this explicitly requested non-Default workflow, query the
 connected library explicitly. Failed or incomplete discovery, pending content
 and denied access remain errors; never substitute a package copy.
 Inspect the edited target without activating it. Same-name Notion content has
@@ -71,7 +74,8 @@ of source uses the configured discovery scope. Do not combine refresh with an
 old pagination cursor. It updates the directory without adopting newer bodies or
 changing active task snapshots. Keep the returned observation freshness:
 exhaustive coverage alone does not mean the observation is current after a write.
-An independent CLI `list --refresh` does not refresh the running host's directory.
+An explicit remote list refresh does not directly replace the managed Default
+registry. The service publishes V, and Pi adopts it at its next independent input.
 `read` and `notion_use` refresh options inspect/adopt content, not the directory.
 
 A task keeps one selected tree until explicitly selecting current content again.
@@ -90,6 +94,11 @@ file bindings remain authoritative for native/resource files. A Source/resource
 reading projection does not control its bytes. A whole-file native/resource
 takeover removes that path from the Source contribution, so missing old Source
 bytes require reselection rather than fetching an obsolete authority.
+
+Complete Default packages support native and offline reads without a service
+request. A stopped service causes explicit remote work to return
+`SERVICE_UNAVAILABLE`; use `service start` to resume it. SDK imports and Pi
+sessions do not start a daemon.
 
 All ordinary consumption is remotely read-only. No Record creation, body
 projection, adoption or cleanup occurs during a read. Query POSTs are reads.
@@ -121,6 +130,8 @@ metadata.
 
 | Symptom | Check and action |
 | --- | --- |
+| Default directory pending | Check `service status/results`, synchronize the selected Library, then use the next independent Pi input. Do not create a second remote discovery owner. |
+| Service unavailable | Start the installed user service; installed local reads and builtin guidance remain available. |
 | Expected workflow absent | Inspect coverage and failed sources; broaden query or select the exact known database. Search absence is not workspace absence. |
 | Just-authored Skill absent from Pi discovery | Refresh the configured source with notion_list refresh:true, then inspect its exact returned ref. Keep existing task pins. Repeating a cached empty query or refreshing only the CLI does not prove host discovery. |
 | Short ref reports LIBRARY_CONTEXT_REQUIRED | Supply the Library root, `default_library`, or the exact containing-file ref. Never infer a Library from one search result. |

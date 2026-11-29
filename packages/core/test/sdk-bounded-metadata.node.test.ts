@@ -59,8 +59,9 @@ async function controlled(width: number) {
     },
     library: library.library_id,
   }
+  const consumer = await source.startConsumer(options.env)
   const stable = (id: string) => fileRef(skillIdentity(library.library_id, id), "SKILL.md")
-  return { f, library, source, options, stable, root }
+  return { f, library, source, options, stable, root, consumer }
 }
 
 async function finish(c: Awaited<ReturnType<typeof controlled>>) {
@@ -86,7 +87,7 @@ test("public Broker-shaped stable consume queries only the selected claims in a 
         has_more: false,
       }
     const result = await consume(
-      { version: 1, targets: [c.stable("a")], purpose: "use" },
+      { version: 2, targets: [c.stable("a")], purpose: "use" },
       c.options,
     )
     expect(result.status, JSON.stringify(result)).toBe("ready")
@@ -115,7 +116,7 @@ test("public exact stable consume rejects a disabled duplicate before reading an
     property(duplicate.properties).enabled = { id: "enabled", type: "checkbox", checkbox: false }
     c.source.notion.skills[1] = duplicate
     const result = await consume(
-      { version: 1, targets: [c.stable("a")], purpose: "use" },
+      { version: 2, targets: [c.stable("a")], purpose: "use" },
       c.options,
     )
     expect(result).toMatchObject({ status: "failed", error: { code: "SHARED_SKILL_ID_CONFLICT" } })
@@ -132,7 +133,7 @@ test("public stable claim success still observes exact owner HTTP 403 before any
   try {
     c.source.setPhase("owner-denied", { denyCurrent: true })
     const result = await consume(
-      { version: 1, targets: [c.stable("a")], purpose: "use" },
+      { version: 2, targets: [c.stable("a")], purpose: "use" },
       c.options,
     )
     expect(result).toMatchObject({ status: "failed", error: { code: "ACCESS_DENIED" } })
@@ -159,7 +160,7 @@ test.each([false, true])(
     const c = await controlled(1)
     try {
       const before = await consume(
-        { version: 1, targets: [c.stable("a")], purpose: "use" },
+        { version: 2, targets: [c.stable("a")], purpose: "use" },
         c.options,
       )
       if (before.status !== "ready") throw new Error(JSON.stringify(before))
@@ -175,7 +176,14 @@ test.each([false, true])(
         ...c.options,
         env: { ...c.options.env, NOTION_API_TOKEN: "another-controlled-token" },
       }
+      await expect(readSkill(c.stable("leaf-0"), otherOptions)).rejects.toMatchObject({
+        code: "SERVICE_SCOPE_MISMATCH",
+      })
+      await c.consumer.close()
+      const rotated = await c.source.startConsumer(otherOptions.env)
       const other = await readSkill(c.stable("leaf-0"), otherOptions)
+      await rotated.close()
+      c.consumer = await c.source.startConsumer(c.options.env)
       expect(other.snapshot_id).not.toBe(child.binding.snapshot_id)
       if (retireAlias) {
         const key = `cache/shared-page-identities/${before.preparation.scope}/${c.f.pageIds[1]}.json`
@@ -193,7 +201,7 @@ test.each([false, true])(
       c.source.notion.main = c.source.notion.skills[1]
       c.source.setPhase("child-denied", { denyCurrent: true })
       const failed = await consume(
-        { version: 1, targets: [c.stable("a")], purpose: "use", freshness: { policy: "refresh" } },
+        { version: 2, targets: [c.stable("a")], purpose: "use", freshness: { policy: "refresh" } },
         c.options,
       )
       expect(failed).toMatchObject({
@@ -220,7 +228,7 @@ test.each([false, true])(
           code: "ACCESS_DENIED",
         })
       const batch = await readResources(
-        { version: 1, refs: [child.ref] },
+        { version: 2, refs: [child.ref] },
         { ...c.options, offline: true },
       )
       expect(batch).toMatchObject({ status: "failed", error: { code: "ACCESS_DENIED" } })
@@ -299,7 +307,7 @@ test("a physical child denial covers two retained content versions without repla
   const c = await controlled(1)
   try {
     const before = await consume(
-      { version: 1, targets: [c.stable("a")], purpose: "use" },
+      { version: 2, targets: [c.stable("a")], purpose: "use" },
       c.options,
     )
     if (before.status !== "ready") throw new Error(JSON.stringify(before))
@@ -339,7 +347,7 @@ test("a physical child denial covers two retained content versions without repla
     c.source.notion.main = changedPage
     c.source.setPhase("changed-content-denied", { denyCurrent: true })
     const denied = await consume(
-      { version: 1, targets: [c.stable("a")], purpose: "use", freshness: { policy: "refresh" } },
+      { version: 2, targets: [c.stable("a")], purpose: "use", freshness: { policy: "refresh" } },
       c.options,
     )
     expect(denied).toMatchObject({
@@ -353,7 +361,7 @@ test("a physical child denial covers two retained content versions without repla
       })
     for (const ref of [original.ref, changed.ref])
       expect(
-        await readResources({ version: 1, refs: [ref] }, { ...c.options, offline: true }),
+        await readResources({ version: 2, refs: [ref] }, { ...c.options, offline: true }),
       ).toMatchObject({ status: "failed", error: { code: "ACCESS_DENIED" } })
     expect(await readSkill(root.ref, { ...c.options, offline: true })).toMatchObject({
       content: "# a instruction\n",
@@ -413,7 +421,7 @@ test("an older physical grant cannot erase a newer exact child denial", async ()
   const c = await controlled(2)
   try {
     const before = await consume(
-      { version: 1, targets: [c.stable("a")], purpose: "use" },
+      { version: 2, targets: [c.stable("a")], purpose: "use" },
       c.options,
     )
     if (before.status !== "ready") throw new Error(JSON.stringify(before))
@@ -455,7 +463,7 @@ test("an older physical grant cannot erase a newer exact child denial", async ()
     try {
       c.source.notion.main = c.source.notion.skills[1]
       const denied = await consume(
-        { version: 1, targets: [c.stable("a")], purpose: "use", freshness: { policy: "refresh" } },
+        { version: 2, targets: [c.stable("a")], purpose: "use", freshness: { policy: "refresh" } },
         c.options,
       )
       expect(denied).toMatchObject({

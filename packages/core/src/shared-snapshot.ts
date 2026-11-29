@@ -1,3 +1,4 @@
+import { acquisitionObjectKey, writeArtifactFiles } from "./artifact-files.ts"
 import { Clock, Effect, Schema } from "effect"
 import {
   invalidateScopeCache,
@@ -286,7 +287,7 @@ export function openSharedSnapshot(input: OpenSharedSnapshotInput) {
         prior.body_verified_at <= now &&
         now - prior.body_verified_at < SHARED_FULL_BODY_MAX_AGE_MS
       const cached = fresh
-        ? yield* store.readBytes(`objects/${prior.body_sha256}`).pipe(
+        ? yield* store.readBytes(acquisitionObjectKey(prior.body_sha256)).pipe(
             Effect.catchIf(
               (error) => error.code === "SNAPSHOT_MISSING",
               () => Effect.succeed(undefined),
@@ -336,7 +337,10 @@ export function openSharedSnapshot(input: OpenSharedSnapshotInput) {
         )
         bodyReads++
         markdown = body.markdown
-        yield* store.writeBytes(`objects/${body.fingerprint.sha256}`, encoder.encode(markdown))
+        yield* store.writeBytes(
+          acquisitionObjectKey(body.fingerprint.sha256),
+          encoder.encode(markdown),
+        )
         observed = {
           file_id: binding.file_id,
           page_id: binding.page_id,
@@ -392,7 +396,7 @@ export function openSharedSnapshot(input: OpenSharedSnapshotInput) {
     for (const binding of currentFiles) {
       const content = binding.content
       if (content.kind === "native" || !requested.has(binding.path)) continue
-      const cached = yield* store.readBytes(`objects/${content.sha256}`).pipe(
+      const cached = yield* store.readBytes(acquisitionObjectKey(content.sha256)).pipe(
         Effect.catchIf(
           (error) => error.code === "SNAPSHOT_MISSING",
           () => Effect.succeed(undefined),
@@ -453,6 +457,7 @@ export function openSharedSnapshot(input: OpenSharedSnapshotInput) {
           owner: { kind: "skill", page_id: selected },
           content: binding.content,
         })
+        yield* store.writeBytes(acquisitionObjectKey(binding.content.sha256), loaded)
         materialized.set(binding.path, loaded)
       }
     const files: Snapshot["files"][number][] = []
@@ -471,7 +476,6 @@ export function openSharedSnapshot(input: OpenSharedSnapshotInput) {
         bytes: content.kind === "native" ? bytes!.length : content.bytes,
         mode: content.mode,
       })
-      if (bytes !== undefined) yield* store.writeBytes(`objects/${hash}`, bytes)
       if (content.kind === "source")
         routes.push({
           kind: "source",
@@ -648,8 +652,7 @@ export function openSharedSnapshot(input: OpenSharedSnapshotInput) {
     )
     // Repeated complete selections reuse one immutable manifest. Metadata-only
     // changes select another manifest without changing content version or bytes.
-    if ((yield* store.readJson(`snapshots/${snapshotId}.json`, SnapshotSchema)) === undefined)
-      yield* store.writeJson(`snapshots/${snapshotId}.json`, current)
+    yield* writeArtifactFiles(current, materialized)
     yield* store.writeJson(observationKey, {
       version: 1,
       generation,

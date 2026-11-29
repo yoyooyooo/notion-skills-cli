@@ -158,7 +158,6 @@ test("two first-run processes share one complete current schema and retain both 
       "local_content_restrictions",
       "observations",
       "shared_local_records",
-      "snapshots",
       "state_format",
       "view_observations",
     ])

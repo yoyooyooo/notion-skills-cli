@@ -1,3 +1,4 @@
+import { acquisitionObjectKey, artifactFileKey } from "./artifact-files.ts"
 import { Effect } from "effect"
 import { authScope } from "./catalog.ts"
 import { fail, property, SkillsError, type Snapshot, type Source } from "./model.ts"
@@ -217,7 +218,11 @@ export function materializeSharedFixedAcquisition(
               { path: route.path },
             ),
           )
-        yield* store.writeBytes(`objects/${expected.sha256}`, actual.bytes)
+        yield* store.writeBytes(
+          artifactFileKey(snapshot.snapshot_id, expected.path),
+          actual.bytes,
+          { mode: expected.mode === "100755" ? 0o555 : 0o444 },
+        )
         result.push({ path: route.path, bytes: actual.bytes })
       }
     }
@@ -229,9 +234,19 @@ export function materializeSharedFixedAcquisition(
       if (bytes === undefined) {
         // Another authorized consumer can finish while this caller checks current
         // owner eligibility. Recheck the exact immutable object before networking.
-        const local = yield* store.readBytes(`objects/${expected.sha256}`).pipe(Effect.result)
+        const local = yield* store
+          .readBytes(artifactFileKey(snapshot.snapshot_id, expected.path))
+          .pipe(Effect.result)
         if (local._tag === "Success") bytes = local.success
         else if (local.failure.code !== "SNAPSHOT_MISSING") return yield* Effect.fail(local.failure)
+      }
+      if (bytes === undefined) {
+        const cached = yield* store
+          .readBytes(acquisitionObjectKey(expected.sha256))
+          .pipe(Effect.result)
+        if (cached._tag === "Success") bytes = cached.success
+        else if (cached.failure.code !== "SNAPSHOT_MISSING")
+          return yield* Effect.fail(cached.failure)
       }
       if (bytes === undefined) {
         const content = descriptors.get(route.path)
@@ -250,7 +265,10 @@ export function materializeSharedFixedAcquisition(
             "The current resource differs from the selected bytes.",
           ),
         )
-      yield* store.writeBytes(`objects/${expected.sha256}`, bytes)
+      yield* store.writeBytes(acquisitionObjectKey(expected.sha256), bytes)
+      yield* store.writeBytes(artifactFileKey(snapshot.snapshot_id, expected.path), bytes, {
+        mode: expected.mode === "100755" ? 0o555 : 0o444,
+      })
       result.push({ path: route.path, bytes })
     }
     return result

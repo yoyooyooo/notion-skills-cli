@@ -9,7 +9,8 @@ import {
 import { nodeRuntime } from "./runtime.ts"
 
 export interface OperationOptions {
-  /** Complete environment for this operation; omission captures process.env at invocation. */
+  /** Complete environment for local/management work or daemon startup. Public
+   * remote clients use it for roots and credentials, never to reconfigure a daemon. */
   readonly env?: Readonly<Record<string, string | undefined>>
   /** Relative configuration roots and outputs resolve here, without process.chdir. */
   readonly cwd?: string
@@ -18,11 +19,41 @@ export interface OperationOptions {
   readonly metrics?: boolean
   /** Called once after cleanup; unacquired transport has zero attempts, absent acquired metrics are null. */
   readonly onRequestMetrics?: (snapshot: RequestMetricsSnapshot | null) => void
+  /** A live consumer receives a Store reservation before remote results are returned. */
+  readonly consumer?: { readonly instance_id: string; readonly pid: number }
 }
 
 export type OperationServices = Layer.Success<ReturnType<typeof nodeRuntime>["live"]>
 type LocalOperationServices = Layer.Success<ReturnType<typeof nodeRuntime>["store"]>
 const cancelled = () => fail("CANCELLED", "The SDK operation was cancelled.")
+
+/** Selected installed artifacts stay readable with the service and network absent. */
+export async function runOfflineRuntimeOperation<A>(
+  operation: () => Effect.Effect<A, SkillsError, OperationServices>,
+  options: OperationOptions = {},
+): Promise<A> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(options.env ?? process.env))
+    if (value !== undefined) env[key] = value
+  try {
+    if (options.signal?.aborted) throw cancelled()
+    const result = await Effect.runPromiseExit(
+      operation().pipe(
+        Effect.provide(nodeRuntime(resolve(options.cwd ?? "."), env).offline),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
+        Effect.scoped,
+      ),
+      { signal: options.signal },
+    )
+    if (options.signal?.aborted) throw cancelled()
+    if (Exit.isSuccess(result)) return result.value
+    throw Option.getOrUndefined(Cause.findErrorOption(result.cause)) ?? Cause.squash(result.cause)
+  } finally {
+    options.onRequestMetrics?.(
+      createRequestMetrics({ traceLimit: options.metrics ? 10_000 : 0 }).snapshot(),
+    )
+  }
+}
 
 /** Local selection must not construct the HTTP transport or request scheduler. */
 export async function runLocalRuntimeOperation<A>(

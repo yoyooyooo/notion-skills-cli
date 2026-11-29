@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import {
@@ -54,13 +55,12 @@ function trackedObservation(
 function withBrokenReference(f: Fixture, snapshot: Snapshot) {
   const bytes = encode("[Missing resource](./missing.md)\n")
   const hash = digest(bytes)
-  f.objects.set(`objects/${hash}`, bytes)
   const files = [
     ...snapshot.files,
     { path: "mounted/README.md", bytes: bytes.length, sha256: hash },
   ]
   const version = digest(JSON.stringify(["unchecked-current-tree", snapshot.version_id, files]))
-  return decode(SnapshotSchema, {
+  const selected = decode(SnapshotSchema, {
     ...snapshot,
     files,
     file_bindings: [
@@ -70,6 +70,13 @@ function withBrokenReference(f: Fixture, snapshot: Snapshot) {
     version_id: version,
     snapshot_id: `s_${digest(selectionSnapshotIdentityInput({ ...snapshot, version_id: version }))}`,
   })
+  for (const file of snapshot.files) {
+    const existing = f.objects.get(artifactFileKey(snapshot.snapshot_id, file.path))
+    if (existing !== undefined)
+      f.objects.set(artifactFileKey(selected.snapshot_id, file.path), existing)
+  }
+  f.objects.set(artifactFileKey(selected.snapshot_id, "mounted/README.md"), bytes)
+  return selected
 }
 
 describe("shared current complete-tree validation receipts", () => {
@@ -81,7 +88,7 @@ describe("shared current complete-tree validation receipts", () => {
     expect(selected.snapshot_id).not.toBe(first.snapshot_id)
     expect(selected.version_id).toBe(first.version_id)
     const unselected = first.files.find((file) => file.path !== first.entrypoint)!
-    f.objects.delete(`objects/${unselected.sha256}`)
+    f.objects.delete(artifactFileKey(selected.snapshot_id, unselected.path))
     const observations = structuredClone(latestEntries(f))
     const proofs = proofKeys(f).map((key) => structuredClone(f.json.get(key)))
     f.clearCalls()
@@ -107,11 +114,11 @@ describe("shared current complete-tree validation receipts", () => {
       }),
     )
     const main = first.files.find((file) => file.path === first.entrypoint)!
-    expect(reads).toEqual([`objects/${main.sha256}`])
+    expect(reads).toEqual([artifactFileKey(selected.snapshot_id, main.path)])
     expect(current.record.default_context).toBe(!first.record.default_context)
     expect(current.snapshot_id).toBe(selected.snapshot_id)
     expect(
-      property(property(f.json.get(`snapshots/${first.snapshot_id}.json`)).record).default_context,
+      property(property(f.json.get(artifactManifestKey(first.snapshot_id))).record).default_context,
     ).toBe(first.record.default_context)
     expect(latestEntries(f)).toEqual(observations)
     expect(proofKeys(f).map((key) => f.json.get(key))).toEqual(proofs)
@@ -123,7 +130,7 @@ describe("shared current complete-tree validation receipts", () => {
     const first = await f.open()
     for (const key of proofKeys(f)) f.json.delete(key)
     const unchecked = withBrokenReference(f, first)
-    f.json.set(`snapshots/${unchecked.snapshot_id}.json`, unchecked)
+    f.json.set(artifactManifestKey(unchecked.snapshot_id), unchecked)
     for (const entry of latestEntries(f)) {
       entry.snapshot_id = unchecked.snapshot_id
       entry.current_snapshot = unchecked
@@ -153,9 +160,12 @@ describe("shared current complete-tree validation receipts", () => {
       const observations = structuredClone(latestEntries(f))
       const unselected = first.files.filter((file) => file.path !== first.entrypoint)
       expect(unselected.length).toBeGreaterThanOrEqual(2)
-      const missingBytes = f.objects.get(`objects/${unselected[0]!.sha256}`)!
-      f.objects.delete(`objects/${unselected[0]!.sha256}`)
-      f.objects.set(`objects/${unselected[1]!.sha256}`, encode("corrupt unselected bytes"))
+      const missingBytes = f.objects.get(artifactFileKey(first.snapshot_id, unselected[0]!.path))!
+      f.objects.delete(artifactFileKey(first.snapshot_id, unselected[0]!.path))
+      f.objects.set(
+        artifactFileKey(first.snapshot_id, unselected[1]!.path),
+        encode("corrupt unselected bytes"),
+      )
       f.clearCalls()
 
       const read = trackedObservation(f, first)
@@ -172,7 +182,7 @@ describe("shared current complete-tree validation receipts", () => {
       // The full-object reader must independently check the selected bytes.
       const missing = await f.run(loadSnapshot(first.snapshot_id).pipe(Effect.flip))
       expect(missing.code).toBe("SNAPSHOT_MISSING")
-      f.objects.set(`objects/${unselected[0]!.sha256}`, missingBytes)
+      f.objects.set(artifactFileKey(first.snapshot_id, unselected[0]!.path), missingBytes)
       const corrupt = await f.run(loadSnapshot(first.snapshot_id).pipe(Effect.flip))
       expect(corrupt.code).toBe("STATE_CORRUPT")
       expect(property(corrupt.details).path).toBe(unselected[1]!.path)
@@ -187,7 +197,9 @@ describe("shared current complete-tree validation receipts", () => {
     f.clearCalls()
     const legacy = trackedObservation(f, first)
     expect((await legacy.run())?.snapshot.snapshot_id).toBe(first.snapshot_id)
-    expect(legacy.reads).toEqual(first.files.map((file) => `objects/${file.sha256}`))
+    expect(legacy.reads).toEqual(
+      first.files.map((file) => artifactFileKey(first.snapshot_id, file.path)),
+    )
     expect(proofKeys(f)).toHaveLength(1)
     const warm = trackedObservation(f, first)
     expect((await warm.run())?.snapshot.snapshot_id).toBe(first.snapshot_id)
@@ -214,7 +226,9 @@ describe("shared current complete-tree validation receipts", () => {
       f.json.set(key, { ...proof, [field]: value })
       const read = trackedObservation(f, first)
       expect((await read.run())?.snapshot.snapshot_id).toBe(first.snapshot_id)
-      expect(read.reads).toEqual(first.files.map((file) => `objects/${file.sha256}`))
+      expect(read.reads).toEqual(
+        first.files.map((file) => artifactFileKey(first.snapshot_id, file.path)),
+      )
       expect(f.json.get(key)).toEqual(proof)
     }
   })
@@ -223,11 +237,11 @@ describe("shared current complete-tree validation receipts", () => {
     const f = currentSnapshotFixture()
     const first = await f.open()
     expect(proofKeys(f)).toHaveLength(1)
-    const key = `snapshots/${first.snapshot_id}.json`
+    const key = artifactManifestKey(first.snapshot_id)
     const original = decode(SnapshotSchema, f.json.get(key))
     const proofs = proofKeys(f).map((proofKey) => structuredClone(f.json.get(proofKey)))
     expect(original.file_bindings?.length).toBeGreaterThan(0)
-    f.objects.delete(`objects/${first.files[0]!.sha256}`)
+    f.objects.delete(artifactFileKey(first.snapshot_id, first.files[0]!.path))
     const relation = { id: "foreign-member", ref: "skill://foreign/SKILL.md", metadata: {} }
     f.json.set(key, { ...original, record: { ...original.record, description: "changed record" } })
     const changedRecord = trackedObservation(f, first)
@@ -277,7 +291,7 @@ describe("shared current complete-tree validation receipts", () => {
     const f = currentSnapshotFixture()
     const first = await f.open()
     for (const key of proofKeys(f)) f.json.delete(key)
-    const objectKey = `objects/${first.files[0]!.sha256}`
+    const objectKey = artifactFileKey(first.snapshot_id, first.files[0]!.path)
     const bytes = f.objects.get(objectKey)!
     f.objects.delete(objectKey)
     expect((await trackedObservation(f, first).error()).code).toBe("SNAPSHOT_MISSING")
@@ -285,7 +299,7 @@ describe("shared current complete-tree validation receipts", () => {
     f.objects.set(objectKey, bytes)
 
     const unchecked = withBrokenReference(f, first)
-    f.json.set(`snapshots/${unchecked.snapshot_id}.json`, unchecked)
+    f.json.set(artifactManifestKey(unchecked.snapshot_id), unchecked)
     for (const entry of latestEntries(f)) {
       entry.snapshot_id = unchecked.snapshot_id
       entry.current_snapshot = unchecked
@@ -303,7 +317,7 @@ describe("shared current complete-tree validation receipts", () => {
     async (mode) => {
       const f = currentSnapshotFixture()
       const current = await f.open()
-      const key = `snapshots/${current.snapshot_id}.json`
+      const key = artifactManifestKey(current.snapshot_id)
       const stored = decode(SnapshotSchema, f.json.get(key))
       const observations = structuredClone(latestEntries(f))
       const proofs = proofKeys(f).map((proofKey) => structuredClone(f.json.get(proofKey)))
@@ -346,10 +360,10 @@ describe("shared current complete-tree validation receipts", () => {
         ),
       )
     expect((await publish()).code).toBe("SHARED_REFERENCE_BROKEN")
-    const hash = unchecked.files.at(-1)!.sha256
-    f.objects.set(`objects/${hash}`, encode("bad checksum"))
+    const fileKey = artifactFileKey(unchecked.snapshot_id, unchecked.files.at(-1)!.path)
+    f.objects.set(fileKey, encode("bad checksum"))
     expect((await publish()).code).toBe("STATE_CORRUPT")
-    f.objects.delete(`objects/${hash}`)
+    f.objects.delete(fileKey)
     expect((await publish()).code).toBe("SNAPSHOT_MISSING")
     expect(latestEntries(f)).toEqual(observations)
     expect(proofKeys(f).map((key) => f.json.get(key))).toEqual(proofs)

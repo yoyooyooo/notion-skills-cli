@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "./artifact-files.ts"
 import { Effect, Schema } from "effect"
 import {
   assertKnownSnapshotAccess,
@@ -35,7 +36,7 @@ function readSnapshotManifest(id: string) {
     if (!/^s_[a-f0-9]{64}$/.test(id))
       return yield* Effect.fail(fail("INVALID_SNAPSHOT", "Invalid snapshot ID."))
     const store = yield* Store
-    const stored = yield* store.readJson(`snapshots/${id}.json`, Schema.Unknown)
+    const stored = yield* store.readJson(artifactManifestKey(id), Schema.Unknown)
     if (stored === undefined)
       return yield* Effect.fail(
         fail(
@@ -118,41 +119,29 @@ export function openFixedSnapshotFiles(
       scope: snapshot.scope,
       target: snapshot.record.id,
     }
-    const objects = new Map<string, Uint8Array>()
-    const missingObjects = new Set<string>()
     const bytesByPath = new Map<string, Uint8Array>()
     const missing: string[] = []
     for (const path of paths) {
       const file = snapshot.files.find((entry) => entry.path === path)!
-      if (missingObjects.has(file.sha256)) {
+      const cached = yield* store.readBytes(artifactFileKey(snapshot.snapshot_id, file.path)).pipe(
+        Effect.mapError((error) =>
+          fail(error.code, error.message, { ...context, path, ...property(error.details) }),
+        ),
+        Effect.result,
+      )
+      if (cached._tag === "Failure") {
+        if (cached.failure.code !== "SNAPSHOT_MISSING") return yield* Effect.fail(cached.failure)
         missing.push(path)
         continue
       }
-      let bytes = objects.get(file.sha256)
-      if (bytes === undefined) {
-        const cached = yield* store.readBytes(`objects/${file.sha256}`).pipe(
-          Effect.mapError((error) =>
-            fail(error.code, error.message, { ...context, path, ...property(error.details) }),
-          ),
-          Effect.result,
+      const bytes = cached.success
+      if ((yield* sha256(bytes)) !== file.sha256)
+        return yield* Effect.fail(
+          fail("STATE_CORRUPT", "A selected artifact file failed its checksum.", {
+            ...context,
+            path,
+          }),
         )
-        if (cached._tag === "Failure") {
-          if (cached.failure.code !== "SNAPSHOT_MISSING") return yield* Effect.fail(cached.failure)
-          missingObjects.add(file.sha256)
-          missing.push(path)
-          continue
-        }
-        bytes = cached.success
-        if ((yield* sha256(bytes)) !== file.sha256)
-          return yield* Effect.fail(
-            fail("STATE_CORRUPT", "A selected fixed file failed its checksum.", {
-              ...context,
-              path,
-              expected_sha256: file.sha256,
-            }),
-          )
-        objects.set(file.sha256, bytes)
-      }
       if (bytes.length !== file.bytes)
         return yield* Effect.fail(
           fail("STATE_CORRUPT", "A selected fixed file has an incorrect byte length.", {

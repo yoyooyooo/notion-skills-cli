@@ -29,6 +29,7 @@ import { writePreparedCurrentSource } from "../src/shared-current-source-write.t
 import { readCurrentSourceGitOrigin } from "../src/shared-current-source.ts"
 import { CurrentSourceSyncBatchSchema } from "../src/shared-current-source-sync-batch-model.ts"
 import {
+  checkCurrentSources,
   currentSourceSyncExitCode,
   CurrentSourceSyncProvider,
   syncCurrentSources,
@@ -71,7 +72,7 @@ const declaration: CurrentSourceDeclaration = {
   })),
 }
 
-function snapshot(commit: string, names: readonly string[]): SourceSnapshot {
+function snapshot(commit: string, names: readonly string[], frontmatter = ""): SourceSnapshot {
   const tree = (commit === firstCommit ? "b" : commit === secondCommit ? "d" : "f").repeat(40)
   return {
     revision: commit,
@@ -84,7 +85,7 @@ function snapshot(commit: string, names: readonly string[]): SourceSnapshot {
     members: names.map((name): SourceSnapshot["members"][number] => {
       const root = `skills/${name}`
       const bytes = testBytes(
-        `---\nname: ${name}\ndescription: Exact source ${name}\n---\n# ${name}\n\nCommit ${commit}.\n`,
+        `---\nname: ${name}\ndescription: Exact source ${name}\n${frontmatter}---\n# ${name}\n\nCommit ${commit}.\n`,
       )
       const sha256 = createHash("sha256").update(bytes).digest("hex")
       return {
@@ -255,10 +256,10 @@ function single(result: CurrentSourceSyncResult) {
 const pendingSyncKeys = (f: ReturnType<typeof currentWriteFixture>) =>
   [...f.json.keys()].filter((key) => key.startsWith("operations/current-source-sync/"))
 
-async function syncFixture() {
+async function syncFixture(frontmatter = "") {
   const f = currentWriteFixture(parent)
   const observations = [firstCommit, secondCommit, thirdCommit].map((commit) =>
-    snapshot(commit, ["alpha", "beta"]),
+    snapshot(commit, ["alpha", "beta"], frontmatter),
   )
   const snapshots = new Map(observations.map((observed) => [observed.revision, observed]))
   const transport = provider(observations)
@@ -364,6 +365,84 @@ async function syncFixture() {
       ),
   }
 }
+
+test("changed Source sync calibrates a same-commit veto while check stays read-only and repetition is a no-op", async () => {
+  const h = await syncFixture("disable-model-invocation: true\n")
+  expect((await h.f.run(h.use(syncCurrentSources(library, request)))).status).toBe("complete")
+  const pageId = skillPage(h.f, "sync-guard-alpha")
+  const page = h.f.pages.get(pageId)
+  const defaultField = library.skills.property_ids["Default Context"]
+  if (page === undefined || defaultField === undefined)
+    throw new Error("The exact main owner must exist.")
+  property(property(page.properties)[defaultField]).checkbox = true
+  const selectedBefore = await h.selected()
+  const preparedBefore = h.preparations.length
+  h.f.clearCalls()
+  const checked = await h.f.run(
+    h.use(checkCurrentSources(library, { source_ids: request.source_ids })),
+  )
+  expect(single(checked).status).toBe("upstream_unchanged")
+  expect((await h.f.run(queryCurrentSkillIndex(library, pageId))).default_context).toBe(true)
+  expect(h.preparations).toHaveLength(preparedBefore)
+  expect(h.f.mutations()).toEqual([])
+  const calibrated = await h.f.run(
+    h.use(syncCurrentSources(library, { ...request, mode: "changed" })),
+  )
+  expect(calibrated.status).toBe("complete")
+  expect(single(calibrated).status).not.toBe("upstream_unchanged")
+  expect((await h.f.run(queryCurrentSkillIndex(library, pageId))).default_context).toBe(false)
+  expect(h.preparations.at(-1)).toEqual({ commit: firstCommit, exact: firstCommit })
+  expect(await h.selected()).toEqual(selectedBefore)
+  h.f.clearCalls()
+  const repeated = await h.f.run(
+    h.use(syncCurrentSources(library, { ...request, mode: "changed" })),
+  )
+  expect(single(repeated).status).toBe("upstream_unchanged")
+  expect(h.f.mutations()).toEqual([])
+})
+
+test("allowed same-commit defaults read only their exact main without repeating full Source preparation", async () => {
+  const h = await syncFixture("disable-model-invocation: false\n")
+  expect((await h.f.run(h.use(syncCurrentSources(library, request)))).status).toBe("complete")
+  const pageId = skillPage(h.f, "sync-guard-alpha")
+  const row = h.f.pages.get(pageId)
+  const field = library.skills.property_ids["Default Context"]
+  if (row === undefined || field === undefined) throw new Error("The main owner must exist.")
+  property(property(row.properties)[field]).checkbox = true
+  const preparations = h.preparations.length
+  h.f.clearCalls()
+  for (let i = 0; i < 2; i++) {
+    const result = await h.f.run(
+      h.use(syncCurrentSources(library, { ...request, mode: "changed" })),
+    )
+    expect(single(result).status).toBe("upstream_unchanged")
+    expect((await h.f.run(queryCurrentSkillIndex(library, pageId))).default_context).toBe(true)
+  }
+  expect(h.preparations).toHaveLength(preparations)
+  expect(h.f.mutations()).toEqual([])
+})
+
+test("an unresolved exact main identity leaves the same-commit Default unchanged and sync incomplete", async () => {
+  const h = await syncFixture("disable-model-invocation: true\n")
+  expect((await h.f.run(h.use(syncCurrentSources(library, request)))).status).toBe("complete")
+  const pageId = skillPage(h.f, "sync-guard-alpha")
+  const row = h.f.pages.get(pageId)
+  const field = library.skills.property_ids["Default Context"]
+  const contentField = library.skills.property_ids.Content
+  if (row === undefined || field === undefined || contentField === undefined)
+    throw new Error("The main owner must exist.")
+  property(property(row.properties)[field]).checkbox = true
+  const content = property(property(row.properties)[contentField])
+  content.rich_text = sourceRich(
+    JSON.stringify({ ...JSON.parse(text(content.rich_text)), revision: "f".repeat(64) }),
+  )
+  h.f.clearCalls()
+  const result = await h.f.run(h.use(syncCurrentSources(library, { ...request, mode: "changed" })))
+  expect(result.status).not.toBe("complete")
+  expect(single(result).error).toMatchObject({ code: "DEFAULT_CONTEXT_VETO_UNKNOWN" })
+  expect(property(property(h.f.pages.get(pageId)?.properties)[field]).checkbox).toBe(true)
+  expect(h.f.mutations()).toEqual([])
+})
 
 test("Source sync guard keeps an unknown ready PATCH pending before an unchanged upstream decision", async () => {
   const h = await syncFixture()

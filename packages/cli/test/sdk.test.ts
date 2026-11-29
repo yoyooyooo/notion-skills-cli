@@ -24,12 +24,11 @@ import {
   CONSUMER_CONTRACT_VERSION,
   RESOURCE_READ_CONTRACT_VERSION,
   READ_OUTPUT_PROOF_VERSION,
-  CATALOG_DIRECTORY_CONTRACT_VERSION,
   CONSUMPTION_EFFECTS_VERSION,
 } from "../src/sdk.ts"
 import { nodeRuntime } from "../src/runtime.ts"
 
-const input = { version: 1, targets: ["00000000-0000-4000-8000-000000000001"], purpose: "use" }
+const input = { version: 2, targets: ["00000000-0000-4000-8000-000000000001"], purpose: "use" }
 const resourceRef =
   "skill://skill/references/a.txt?library=0c64a309-510e-5d37-b23c-3ce2f966c66e&snapshot=s_" +
   "a".repeat(64) +
@@ -123,14 +122,12 @@ describe("Promise SDK boundary", () => {
       ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" })
     expectUnstartedMetrics(reports, 6)
   })
-  test("combined catalog directories keep the SDK pre-abort boundary", async () => {
-    expect(CATALOG_DIRECTORY_CONTRACT_VERSION).toBe(1)
+  test("explicit catalog discovery keeps the SDK pre-abort boundary", async () => {
     const controller = new AbortController()
     controller.abort()
     const reports: unknown[] = []
     await expect(
       listCatalog({
-        directory: {},
         env: {},
         signal: controller.signal,
         onRequestMetrics: (value) => reports.push(value),
@@ -141,7 +138,7 @@ describe("Promise SDK boundary", () => {
   test("unknown input and unsupported capability fail before runtime acquisition", async () => {
     const reports: unknown[] = []
     const invalid = await consume(
-      { ...input, version: 2 },
+      { ...input, version: 42 },
       {
         env: {},
         onRequestMetrics: (snapshot) => reports.push(snapshot),
@@ -172,7 +169,7 @@ describe("Promise SDK boundary", () => {
         onRequestMetrics: (snapshot) => reports.push(snapshot),
       }),
     ).toEqual({
-      version: 1,
+      version: 2,
       status: "cancelled",
       reason: "interrupted",
       effects: { version: 1, remote_writes: "none", author_content: "unchanged" },
@@ -387,20 +384,20 @@ describe("Promise SDK boundary", () => {
     ).toBe("different")
   })
 
-  test("independent resource capability preserves consumer v1 and rejects structural errors before runtime acquisition", async () => {
+  test("paired resource capability uses consumer v2 and rejects structural errors before runtime acquisition", async () => {
     expect(Reflect.get(publicSdk, "RESOURCE_READ_EFFECTS_VERSION")).toBe(1)
     expect([
       SDK_VERSION,
       CONSUMER_CONTRACT_VERSION,
       RESOURCE_READ_CONTRACT_VERSION,
       READ_OUTPUT_PROOF_VERSION,
-    ]).toEqual([3, 1, 1, 1])
+    ]).toEqual([4, 2, 2, 1])
     const reports: unknown[] = []
     for (const input of [
-      { version: 2, refs: [resourceRef] },
-      { version: 1, refs: [] },
-      { version: 1, refs: [resourceRef, resourceRef] },
-      { version: 1, refs: [resourceRef], budget: { timeBudgetMs: 120_001 } },
+      { version: 42, refs: [resourceRef] },
+      { version: 2, refs: [] },
+      { version: 2, refs: [resourceRef, resourceRef] },
+      { version: 2, refs: [resourceRef], budget: { timeBudgetMs: 120_001 } },
     ])
       expect(
         await readResources(input, {
@@ -417,7 +414,7 @@ describe("Promise SDK boundary", () => {
     const reports: unknown[] = []
     expect(
       await readResources(
-        { version: 1, refs: [resourceRef] },
+        { version: 2, refs: [resourceRef] },
         {
           env: {},
           signal: controller.signal,
@@ -425,7 +422,7 @@ describe("Promise SDK boundary", () => {
         },
       ),
     ).toEqual({
-      version: 1,
+      version: 2,
       status: "cancelled",
       reason: "interrupted",
       effects: { version: 1, remote_writes: "none", author_content: "unchanged" },

@@ -1,3 +1,8 @@
+import {
+  acquisitionObjectKey,
+  artifactFileKey,
+  artifactManifestKey,
+} from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { cachedRemoteObservation } from "../src/cache.ts"
@@ -95,7 +100,7 @@ describe("current tree consumption", () => {
     const f = currentSnapshotFixture({ fileCount: 1 })
     const first = await f.open()
     const file = first.files.find((file) => file.path === "references/0.md")!
-    f.objects.delete(`objects/${file.sha256}`)
+    f.objects.delete(acquisitionObjectKey(file.sha256))
     f.bodies.set(f.files[0]!.id, "# Current body after missing cache\n")
     f.clearCalls()
     const next = await f.open()
@@ -113,7 +118,7 @@ describe("current tree consumption", () => {
     async (forceFull) => {
       const f = currentSnapshotFixture({ fileCount: 1 })
       const first = await f.open()
-      const retained = structuredClone(f.json.get(`snapshots/${first.snapshot_id}.json`))
+      const retained = structuredClone(f.json.get(artifactManifestKey(first.snapshot_id)))
       const rebuilt = currentId(900)
       f.main.id = rebuilt
       f.files[0]!.properties.Skill.relation = [{ id: rebuilt }]
@@ -139,7 +144,7 @@ describe("current tree consumption", () => {
         key.startsWith("cache/current-native-bodies/"),
       )![1]
       expect(observation).toMatchObject({ skill_page_id: rebuilt, skill_id: "demo" })
-      expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toEqual(retained)
+      expect(f.json.get(artifactManifestKey(first.snapshot_id))).toEqual(retained)
       expect(f.semanticWrites()).toHaveLength(0)
     },
   )
@@ -212,7 +217,7 @@ describe("current tree consumption", () => {
     expect(next.version_id).toBe(first.version_id)
     expect(next.snapshot_id).not.toBe(first.snapshot_id)
     expect(f.selectedBytes(next, "SKILL.md")).toEqual(original)
-    expect(property(property(f.json.get(`snapshots/${first.snapshot_id}.json`)).record).name).toBe(
+    expect(property(property(f.json.get(artifactManifestKey(first.snapshot_id))).record).name).toBe(
       "Current demo",
     )
     f.clearCalls()
@@ -266,14 +271,14 @@ describe("current tree consumption", () => {
     }
   })
 
-  test("an old current observation requires reacquisition while its retained exact manifest stays readable", async () => {
+  test("retired current identities require reacquisition and have no retained-reader fallback", async () => {
     const f = currentSnapshotFixture({ fileCount: 0 })
     const selected = await f.open()
     const retained = {
-      ...decode(SnapshotSchema, f.json.get(`snapshots/${selected.snapshot_id}.json`)),
+      ...decode(SnapshotSchema, f.json.get(artifactManifestKey(selected.snapshot_id))),
       snapshot_id: `s_${currentDigest(JSON.stringify([selected.scope, selected.record.id, selected.version_id]))}`,
     }
-    f.json.set(`snapshots/${retained.snapshot_id}.json`, retained)
+    f.json.set(artifactManifestKey(retained.snapshot_id), retained)
     const key = [...f.json.keys()].find((key) => key.startsWith("cache/latest/"))!
     f.json.set(key, {
       ...property(f.json.get(key)),
@@ -282,14 +287,12 @@ describe("current tree consumption", () => {
       current_snapshot: { ...retained, record: { ...retained.record, default_context: true } },
     })
     f.clearCalls()
-    expect(
-      await f.run(
-        cachedRemoteObservation(selected.record.id, currentScope, { access: "metadata" }),
-      ),
-    ).toBeUndefined()
-    expect((await f.run(loadSnapshotManifest(retained.snapshot_id))).record).toEqual(
-      retained.record,
-    )
+    await expect(
+      f.run(cachedRemoteObservation(selected.record.id, currentScope, { access: "metadata" })),
+    ).rejects.toMatchObject({ code: "STATE_CORRUPT" })
+    await expect(f.run(loadSnapshotManifest(retained.snapshot_id))).rejects.toMatchObject({
+      code: "STATE_CORRUPT",
+    })
     expect(f.calls).toEqual([])
     f.main.properties["Default Context"].checkbox = true
     f.main.last_edited_time = "2026-11-18T00:02:00.000Z"
@@ -297,9 +300,9 @@ describe("current tree consumption", () => {
     expect(current.snapshot_id).not.toBe(retained.snapshot_id)
     expect(current.version_id).toBe(retained.version_id)
     expect(current.record.default_context).toBe(true)
-    expect((await f.run(loadSnapshotManifest(retained.snapshot_id))).record.default_context).toBe(
-      false,
-    )
+    await expect(f.run(loadSnapshotManifest(retained.snapshot_id))).rejects.toMatchObject({
+      code: "STATE_CORRUPT",
+    })
     expect(f.semanticWrites()).toEqual([])
   })
 
@@ -439,7 +442,7 @@ describe("current tree consumption", () => {
       await expect(f.open()).rejects.toMatchObject({
         code: state === "applying" ? "CURRENT_OPERATION_PENDING" : "CURRENT_TREE_CHANGED",
       })
-      expect([...f.json.keys()].filter((key) => key.startsWith("snapshots/"))).toHaveLength(0)
+      expect([...f.json.keys()].filter((key) => key.startsWith("packages/"))).toHaveLength(0)
       expect([...f.json.keys()].filter((key) => key.startsWith("cache/latest/"))).toHaveLength(0)
       expect(f.semanticWrites()).toHaveLength(0)
     }
@@ -463,7 +466,7 @@ describe("current tree consumption", () => {
           return response
         })
       await expect(f.open()).rejects.toThrow()
-      expect([...f.json.keys()].filter((key) => key.startsWith("snapshots/"))).toHaveLength(0)
+      expect([...f.json.keys()].filter((key) => key.startsWith("packages/"))).toHaveLength(0)
       expect(f.semanticWrites()).toHaveLength(0)
     }
   })
@@ -521,8 +524,8 @@ describe("current tree consumption", () => {
     const selected = await f.open({ requestedPaths: [] })
     expect(selected.materialization?.materialized_paths).toEqual(["SKILL.md"])
     expect(f.recordCalls()).toHaveLength(0)
-    expect(f.objects.has(`objects/${currentDigest(guide)}`)).toBe(false)
-    expect(f.objects.has(`objects/${currentDigest(other)}`)).toBe(false)
+    expect(f.objects.has(acquisitionObjectKey(currentDigest(guide)))).toBe(false)
+    expect(f.objects.has(acquisitionObjectKey(currentDigest(other)))).toBe(false)
     f.clearCalls()
     expect(
       await f.run(
@@ -533,7 +536,7 @@ describe("current tree consumption", () => {
     const acquired = await f.run(openFixedSnapshotFiles(selected, () => ["references/guide.md"]))
     expect(acquired.files).toEqual([{ path: "references/guide.md", bytes: guide }])
     expect(f.recordCalls()).toHaveLength(1)
-    expect(f.objects.has(`objects/${currentDigest(other)}`)).toBe(false)
+    expect(f.objects.has(acquisitionObjectKey(currentDigest(other)))).toBe(false)
     expect(f.semanticWrites()).toHaveLength(0)
   })
 

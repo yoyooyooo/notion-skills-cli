@@ -26,12 +26,3 @@ export function selectionSnapshotIdentityInput(selection: Selection): string {
     record,
   ])
 }
-
-/** Retained local manifests predate record-bound selection IDs. Current producers
- * never use the second payload; recognizing it only preserves existing fixed refs. */
-export function retainedSnapshotIdentityInputs(selection: Selection): readonly string[] {
-  return [
-    selectionSnapshotIdentityInput(selection),
-    JSON.stringify([selection.scope, selection.record.id, selection.version_id]),
-  ]
-}

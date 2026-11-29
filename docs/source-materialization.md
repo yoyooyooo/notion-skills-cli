@@ -4,7 +4,7 @@ An explicitly selected `$skill` in Pi can prepare a registered Git member that
 has never been initialized for current consumption. The Broker performs a
 separate management request, validates its receipt, invalidates local discovery
 and body facts, then calls the ordinary consumption SDK. Model tool calls,
-prefetch, catalog discovery and ordinary list/read/use/files calls do not acquire
+Default installation, catalog discovery and ordinary list/read/use/files calls do not acquire
 this authority and perform zero semantic remote writes.
 
 ## Discover and select an exact member

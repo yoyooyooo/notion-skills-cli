@@ -1,3 +1,4 @@
+import { artifactManifestKey } from "../src/artifact-files.ts"
 import { expect, test } from "bun:test"
 import { fileRef } from "../src/ref.ts"
 import { readResources } from "../src/resource-read.ts"
@@ -34,7 +35,7 @@ test.each(["current", "fixed", "resources"] as const)(
         await f.run(
           readResources(
             {
-              version: 1,
+              version: 2,
               refs: [fileRef(selected.record.id, resource.path, selected.snapshot_id)],
             },
             options,
@@ -96,8 +97,8 @@ test("a missing selected manifest never falls back to an available current snaps
   const f = currentSnapshotFixture({ fileCount: 0 })
   const selected = await f.open()
   const missing = `s_${"0".repeat(64)}`
-  expect(f.json.has(`snapshots/${selected.snapshot_id}.json`)).toBe(true)
-  expect(f.json.has(`snapshots/${missing}.json`)).toBe(false)
+  expect(f.json.has(artifactManifestKey(selected.snapshot_id))).toBe(true)
+  expect(f.json.has(artifactManifestKey(missing))).toBe(false)
   f.clearCalls()
   for (const offline of [false, true]) {
     await expect(

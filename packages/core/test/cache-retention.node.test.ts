@@ -1,3 +1,8 @@
+import {
+  acquisitionObjectKey,
+  artifactFileKey,
+  artifactManifestKey,
+} from "../src/artifact-files.ts"
 import { expect, test } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { ConfigProvider, Crypto, Effect, FileSystem, Layer, Path, Schema } from "effect"
@@ -157,9 +162,18 @@ test.skipIf(process.platform !== "darwin")(
             token: "preserved-secret",
             custom: { preserve: true },
           })
-          yield* store.writeBytes(`objects/${payload.sha256}`, new TextEncoder().encode("retained"))
-          for (const snapshot of snapshots)
-            yield* store.writeJson(`snapshots/${snapshot.snapshot_id}.json`, snapshot)
+          yield* store.writeBytes(
+            acquisitionObjectKey(payload.sha256),
+            new TextEncoder().encode("retained"),
+          )
+          for (const snapshot of snapshots) {
+            yield* store.writeBytes(
+              artifactFileKey(snapshot.snapshot_id, snapshot.entrypoint),
+              new TextEncoder().encode("retained"),
+              { mode: 0o444 },
+            )
+            yield* store.writeJson(artifactManifestKey(snapshot.snapshot_id), snapshot)
+          }
           yield* store.writeJson(key("a"), payload)
           yield* store.writeJson(journal, pending)
           yield* configureCacheCapacity({ maxBytes: 0, retentionMs: 0 })
@@ -167,8 +181,8 @@ test.skipIf(process.platform !== "darwin")(
       )
       const preview = await run(directory, previewCacheReclamation())
       expect(preview.candidates.map((row) => row.key)).toEqual([key("a")])
-      expect(preview.objects).toHaveLength(1)
-      expect(preview.objects[0]).toMatchObject({
+      expect(preview.acquisition_blobs).toHaveLength(1)
+      expect(preview.acquisition_blobs[0]).toMatchObject({
         bytes: 8,
         snapshots: snapshots.map((snapshot) => snapshot.snapshot_id).sort(),
         owners: [
@@ -176,7 +190,7 @@ test.skipIf(process.platform !== "darwin")(
           "skill://two?library=00000000-0000-4000-8000-000000000002",
         ],
       })
-      expect(preview.objects[0]?.protected_by).toContain("shared_object")
+      expect(preview.acquisition_blobs[0]?.metadata_references).toContain("shared_acquisition_blob")
       expect(preview.database.length).toBeGreaterThan(0)
       const reclaimed = await run(directory, reclaimCache({ planId: preview.plan_id }))
       expect(reclaimed.reclaimed).toEqual([key("a")])
@@ -192,17 +206,19 @@ test.skipIf(process.platform !== "darwin")(
             custom: { preserve: true },
           })
           expect(
-            new TextDecoder().decode(yield* store.readBytes(`objects/${payload.sha256}`)),
+            new TextDecoder().decode(yield* store.readBytes(acquisitionObjectKey(payload.sha256))),
           ).toBe("retained")
           for (const snapshot of snapshots)
             expect(
-              yield* store.readJson(`snapshots/${snapshot.snapshot_id}.json`, Schema.Unknown),
+              yield* store.readJson(artifactManifestKey(snapshot.snapshot_id), Schema.Unknown),
             ).toEqual(snapshot)
           return yield* cacheRetentionReport()
         }),
       )
       expect(after.totals.rebuildable_logical_bytes).toBe(0)
-      expect(after.totals.unique_object_bytes).toBe(8)
+      expect(after.totals.acquisition_bytes).toBe(8)
+      expect(after.totals.installed_bytes).toBe(16)
+      expect(after.totals.package_count).toBe(2)
       expect(after.database.reduce((sum, row) => sum + row.bytes, 0)).toBeGreaterThan(0)
       await run(directory, configureCacheCapacity({ maxBytes: 1000 }))
       await run(

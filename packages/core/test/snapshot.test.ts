@@ -1,3 +1,4 @@
+import { artifactFileKey } from "../src/artifact-files.ts"
 import { fileRef } from "../src/ref.ts"
 import { expect, test } from "bun:test"
 import { Crypto, Effect, FileSystem, Path } from "effect"
@@ -157,7 +158,7 @@ test("selected reads check resource hashes, missing paths and binary content", a
   }
   const file = snapshot.files.find((file) => file.path === "references/guide.md")
   if (file === undefined) throw new Error("Expected selected supporting bytes")
-  f.objects.set(`objects/${file.sha256}`, currentBytes("tampered"))
+  f.objects.set(artifactFileKey(snapshot.snapshot_id, file.path), currentBytes("tampered"))
   const corrupted = await f.run(
     readSkill(snapshot.snapshot_id, { path: file.path }).pipe(Effect.result),
   )
@@ -176,7 +177,7 @@ test("invalid Notion names carry the physical page and authored value before bod
   expect(f.bodyCalls()).toEqual([])
   expect(
     [...f.json.keys()].some(
-      (key) => key.startsWith("snapshots/") || key.startsWith("cache/latest/"),
+      (key) => key.startsWith("packages/") || key.startsWith("cache/latest/"),
     ),
   ).toBe(false)
 })

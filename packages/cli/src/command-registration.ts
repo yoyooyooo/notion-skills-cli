@@ -27,6 +27,7 @@ import {
   exportCommand,
   resolveCommand,
 } from "./commands-content.ts"
+import { serviceCommand } from "./commands-service.ts"
 import { configCommand } from "./commands-configuration.ts"
 import { authCommand } from "./commands-mcp-auth.ts"
 import { libraryCommand } from "./commands-library.ts"
@@ -36,7 +37,7 @@ import { doctorCommand } from "./commands-doctor.ts"
 import { apiCommand } from "./commands-api.ts"
 import { prepareCommand } from "./commands-prepare.ts"
 import { useCommand } from "./commands-use.ts"
-import { live } from "./command-runtime.ts"
+import { live, storeRuntime, offlineRuntime } from "./command-runtime.ts"
 const ctlCommand = defineCommand("ctl").pipe(
   Command.withDescription(
     "Import a complete current Skill tree, manage current Source contributions, eligibility and file authority, inspect the library, manage current Profiles and local configuration, or diagnose a specific request. Resume uses the same current command and exact intent; supersede explicitly names the unfinished predecessor and a distinct new operation. Publication, historical snapshot, repair and compatibility routes are not available.",
@@ -44,12 +45,12 @@ const ctlCommand = defineCommand("ctl").pipe(
   Command.withSubcommands([
     withRuntime(libraryCommand, live),
     withRuntime(configCommand, live),
-    withRuntime(cacheCommand, live),
+    withRuntime(cacheCommand, offlineRuntime),
     withRuntime(doctorCommand, live),
     withRuntime(apiCommand, live),
-    withRuntime(viewsCommand.pipe(withConstraints([readPolicyConstraint])), live),
-    withRuntime(prepareCommand, live),
-    withRuntime(resolveCommand, live),
+    withRuntime(viewsCommand.pipe(withConstraints([readPolicyConstraint])), storeRuntime),
+    withRuntime(prepareCommand, storeRuntime),
+    withRuntime(resolveCommand, storeRuntime),
   ]),
 )
 const schemaCommand = defineCommand(
@@ -79,16 +80,17 @@ const rootDefinition = () =>
     ),
     Command.withSubcommands([
       skillsCommand,
+      withRuntime(serviceCommand, storeRuntime),
       withRuntime(
         listCommand.pipe(withConstraints([readPolicyConstraint, viewSelectionConstraint])),
-        live,
+        storeRuntime,
       ),
       ctlCommand,
       authCommand,
-      withRuntime(readCommand.pipe(withConstraints(readConstraints)), live),
-      withRuntime(useCommand, live),
-      withRuntime(filesCommand.pipe(withConstraints(filesConstraints)), live),
-      withRuntime(exportCommand.pipe(withConstraints(exportConstraints)), live),
+      withRuntime(readCommand.pipe(withConstraints(readConstraints)), storeRuntime),
+      withRuntime(useCommand, storeRuntime),
+      withRuntime(filesCommand.pipe(withConstraints(filesConstraints)), storeRuntime),
+      withRuntime(exportCommand.pipe(withConstraints(exportConstraints)), storeRuntime),
       schemaCommand,
     ]),
   )

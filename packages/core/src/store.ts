@@ -4,14 +4,18 @@ import { ConfigSchema, decode, fail, property, SkillsError, SnapshotSchema } fro
 import { validateSnapshotAcquisition } from "./shared-acquisition-model.ts"
 import type { CurrentEvidence, CurrentFact } from "./current-evidence-model.ts"
 import { publicSourceResourceConfiguration } from "./shared-source-config-model.ts"
-import { retainedSnapshotIdentityInputs } from "./snapshot-identity.ts"
+import { selectionSnapshotIdentityInput } from "./snapshot-identity.ts"
+import { artifactFileKey, artifactManifestKey } from "./artifact-files.ts"
+import {
+  protectArtifactProduction,
+  protectArtifactRead,
+  protectAcquisitionProduction,
+} from "./local-distribution.ts"
 
-/** Record-bound IDs distinguish current display selections before publication.
- * This content check also preserves the existing retained v5 manifests, whose
- * IDs predate that distinction. An atomic install keeps the first full manifest;
- * acquisition metadata cannot overwrite its selected content or authority.
- * Older contracts keep their original full-payload comparison. */
-function comparableSnapshotContent(input: unknown): string {
+/** A record-bound artifact keeps its first manifest. Repeated acquisition may
+ * observe different timestamps or relation display names, but cannot change
+ * selected content, authority, paths or file identities. */
+export function comparableSnapshotContent(input: unknown): string {
   const snapshot = decode(SnapshotSchema, input)
   const { created_at: _createdAt, ...content } = snapshot
   const acquisition = content.shared_acquisition
@@ -135,7 +139,11 @@ export class Store extends Context.Service<
       options?: StoreWriteOptions,
     ) => Effect.Effect<void, SkillsError>
     readonly readBytes: (key: string) => Effect.Effect<Uint8Array, SkillsError>
-    readonly writeBytes: (key: string, bytes: Uint8Array) => Effect.Effect<void, SkillsError>
+    readonly writeBytes: (
+      key: string,
+      bytes: Uint8Array,
+      options?: { readonly mode: number },
+    ) => Effect.Effect<void, SkillsError>
     readonly backup: (
       destination: string,
     ) => Effect.Effect<{ directory: string; database: string }, SkillsError>
@@ -206,7 +214,11 @@ export const StoreLive = Layer.effect(
     const { sqliteState } = yield* Effect.promise(() => import("./sqlite-state.ts"))
     const state = yield* sqliteState(root, fs, capacity)
     const location = (key: string) =>
-      key === "config.json" ? path.join(configRoot, key) : path.join(root, key)
+      key === "config.json"
+        ? path.join(configRoot, key)
+        : key.startsWith("acquisition/")
+          ? path.join(cacheRoot, key)
+          : path.join(root, key)
     // Sync every ancestor, including existing directories: another publisher may have
     // created one without reaching its own parent-entry durability barrier yet.
     const syncDirectoryChain = (directory: string) =>
@@ -230,7 +242,7 @@ export const StoreLive = Layer.effect(
           const destination = location(key)
           const existing = yield* fs.readFile(destination)
           let equivalentSnapshot = false
-          if (key.startsWith("snapshots/")) {
+          if (/^packages\/s_[a-f0-9]{64}\/manifest\.json$/u.test(key)) {
             const pair = yield* Effect.try({
               try: () => {
                 const actual = JSON.parse(new TextDecoder().decode(existing)) as unknown
@@ -259,15 +271,41 @@ export const StoreLive = Layer.effect(
           yield* syncDirectoryChain(path.dirname(destination))
         }),
       )
-    const writeBytes = (key: string, bytes: Uint8Array) =>
+    const writeBytes = (key: string, bytes: Uint8Array, options?: { readonly mode: number }) =>
       Effect.scoped(
         Effect.gen(function* () {
+          if (key.startsWith("objects/") || key.startsWith("snapshots/"))
+            return yield* Effect.fail(
+              fail("STATE_CUTOVER_REQUIRED", "Retired consumer storage is not writable."),
+            )
+          const artifact = /^packages\/(s_[a-f0-9]{64})\//u.exec(key)?.[1]
+          if (artifact !== undefined)
+            yield* Effect.try({
+              try: () => protectArtifactProduction(root, artifact),
+              catch: (error) =>
+                error instanceof SkillsError
+                  ? error
+                  : fail("STORAGE_ERROR", "Could not protect an artifact preparation."),
+            })
+          const acquisition = /^acquisition\/blobs\/([a-f0-9]{64})$/u.exec(key)?.[1]
+          if (acquisition !== undefined)
+            yield* Effect.try({
+              try: () => protectAcquisitionProduction(root, cacheRoot, acquisition),
+              catch: (error) =>
+                error instanceof SkillsError
+                  ? error
+                  : fail("STORAGE_ERROR", "Could not protect acquisition bytes."),
+            })
           const destination = location(key)
           if (key !== "config.json" && (yield* fs.exists(destination)))
             return yield* durableExisting(key, bytes)
           yield* fs.makeDirectory(path.dirname(destination), { recursive: true, mode: 0o700 })
-          const staged = `${destination}.${yield* crypto.randomUUIDv4()}.pending`
-          const file = yield* fs.open(staged, { flag: "wx", mode: 0o600, noFollow: true })
+          const staged = `${destination}.${process.pid}.${yield* crypto.randomUUIDv4()}.pending`
+          const file = yield* fs.open(staged, {
+            flag: "wx",
+            mode: options?.mode ?? 0o600,
+            noFollow: true,
+          })
           yield* Effect.addFinalizer(() => fs.remove(staged, { force: true }).pipe(Effect.orDie))
           yield* file.writeAll(bytes)
           yield* file.sync
@@ -294,17 +332,41 @@ export const StoreLive = Layer.effect(
         ),
       )
     const readBytes = (key: string) =>
-      fs
-        .readFile(location(key))
-        .pipe(
+      Effect.gen(function* () {
+        const artifact = /^packages\/(s_[a-f0-9]{64})\//u.exec(key)?.[1]
+        if (artifact !== undefined)
+          yield* Effect.try({
+            try: () => protectArtifactRead(root, artifact),
+            catch: (error) =>
+              error instanceof SkillsError
+                ? error
+                : fail("STORAGE_ERROR", "Could not protect an artifact read."),
+          })
+        const acquisition = /^acquisition\/blobs\/([a-f0-9]{64})$/u.exec(key)?.[1]
+        if (acquisition !== undefined)
+          yield* Effect.try({
+            try: () => protectAcquisitionProduction(root, cacheRoot, acquisition, true),
+            catch: (error) =>
+              error instanceof SkillsError
+                ? error
+                : fail("STORAGE_ERROR", "Could not protect acquisition bytes."),
+          })
+        if (key.startsWith("objects/") || key.startsWith("snapshots/"))
+          return yield* Effect.fail(
+            fail("STATE_CUTOVER_REQUIRED", "Retired consumer storage is not readable."),
+          )
+        return yield* fs.readFile(location(key)).pipe(
           Effect.mapError(() =>
-            fail("SNAPSHOT_MISSING", "The requested content file is unavailable locally.", { key }),
+            fail("SNAPSHOT_MISSING", "The requested content file is unavailable locally.", {
+              key,
+            }),
           ),
         )
+      })
     const validateObjects = (snapshot: typeof SnapshotSchema.Type) =>
       Effect.gen(function* () {
         const identities = yield* Effect.forEach(
-          retainedSnapshotIdentityInputs(snapshot),
+          [selectionSnapshotIdentityInput(snapshot)],
           (input) =>
             crypto
               .digest("SHA-256", new TextEncoder().encode(input))
@@ -332,7 +394,7 @@ export const StoreLive = Layer.effect(
           // A frozen raw acquisition is a complete manifest fact, not a claim
           // that its bytes are local. Selected/full readers verify actual bytes.
           if (deferred.has(file.path)) continue
-          const bytes = yield* readBytes(`objects/${file.sha256}`)
+          const bytes = yield* readBytes(artifactFileKey(snapshot.snapshot_id, file.path))
           const hash = yield* crypto.digest("SHA-256", bytes)
           if (
             bytes.length !== file.bytes ||
@@ -343,24 +405,8 @@ export const StoreLive = Layer.effect(
                 path: file.path,
               }),
             )
-          yield* durableExisting(`objects/${file.sha256}`, bytes)
+          yield* durableExisting(artifactFileKey(snapshot.snapshot_id, file.path), bytes)
         }
-      })
-    const recoverSnapshot = (key: string) =>
-      Effect.gen(function* () {
-        const bytes = yield* readBytes(key)
-        const snapshot = yield* Effect.try({
-          try: () => decode(SnapshotSchema, JSON.parse(new TextDecoder().decode(bytes))),
-          catch: () => fail("STATE_CORRUPT", "Retained snapshot manifest is invalid."),
-        })
-        if (key !== `snapshots/${snapshot.snapshot_id}.json`)
-          return yield* Effect.fail(
-            fail("STATE_CORRUPT", "Retained snapshot identity does not match its manifest."),
-          )
-        yield* validateObjects(snapshot)
-        yield* durableExisting(key, bytes)
-        yield* state.write(key, snapshot)
-        return snapshot
       })
     return {
       root,
@@ -368,7 +414,26 @@ export const StoreLive = Layer.effect(
       cacheRoot,
       reserveCacheGeneration: state.reserve,
       currentEvidence: state.currentEvidence,
-      listKeys: state.list,
+      listKeys: (prefix: string) =>
+        Effect.gen(function* () {
+          if (prefix !== "packages" && prefix !== "packages/")
+            return (yield* state.list(prefix)).filter((key) => !key.startsWith("snapshots/"))
+          const packages = path.join(root, "packages")
+          if (!(yield* fs.exists(packages))) return []
+          const result: string[] = []
+          for (const id of yield* fs.readDirectory(packages)) {
+            if (!/^s_[a-f0-9]{64}$/u.test(id)) continue
+            const key = artifactManifestKey(id)
+            if (yield* fs.exists(location(key))) result.push(key)
+          }
+          return result.sort()
+        }).pipe(
+          Effect.mapError((error) =>
+            error instanceof SkillsError
+              ? error
+              : fail("STORAGE_ERROR", "Could not list installed artifacts."),
+          ),
+        ),
       retireKeys: state.retire,
       reclaimDerived: state.reclaimDerived,
       rebuildableCacheRecords: state.rebuildableCacheRecords,
@@ -377,6 +442,10 @@ export const StoreLive = Layer.effect(
       readBytes,
       writeJson: (key: string, value: unknown, options?: StoreWriteOptions) =>
         Effect.gen(function* () {
+          if (key.startsWith("objects/") || key.startsWith("snapshots/"))
+            return yield* Effect.fail(
+              fail("STATE_CUTOVER_REQUIRED", "Retired consumer storage is not writable."),
+            )
           if (
             options !== undefined &&
             "expectedCurrentWritePending" in options &&
@@ -400,19 +469,18 @@ export const StoreLive = Layer.effect(
               )
             return yield* writeBytes(key, new TextEncoder().encode(JSON.stringify(config)))
           }
-          if (key.startsWith("snapshots/")) {
+          if (/^packages\/s_[a-f0-9]{64}\/manifest\.json$/u.test(key)) {
             const snapshot = yield* Effect.try({
               try: () => decode(SnapshotSchema, value),
               catch: () => fail("STATE_CORRUPT", "Snapshot manifest is invalid."),
             })
-            if (key !== `snapshots/${snapshot.snapshot_id}.json`)
+            if (key !== artifactManifestKey(snapshot.snapshot_id))
               return yield* Effect.fail(
                 fail("STATE_CORRUPT", "Snapshot storage key differs from its identity."),
               )
             yield* validateObjects(snapshot)
-            // File publication precedes pointer registration. A crash can leave an unreferenced file,
-            // Materialized document objects are durable; declared raw acquisition
-            // locations may remain unavailable locally until explicitly selected.
+            // Declared raw acquisition paths can remain absent until selected;
+            // the manifest and every already installed file are immutable.
             yield* writeBytes(key, new TextEncoder().encode(JSON.stringify(value)))
             const bytes = yield* readBytes(key)
             const canonical = yield* Effect.try({
@@ -429,15 +497,6 @@ export const StoreLive = Layer.effect(
                 fail("STATE_CORRUPT", "Canonical snapshot identity differs from its publication."),
               )
             yield* validateObjects(canonical)
-            yield* state.write(key, canonical)
-            const registered = yield* state.read(key)
-            if (JSON.stringify(registered) !== JSON.stringify(canonical))
-              return yield* Effect.fail(
-                fail(
-                  "STATE_CORRUPT",
-                  "SQLite snapshot differs from its canonical immutable manifest.",
-                ),
-              )
             return
           }
           yield* state.write(key, value, options)
@@ -468,14 +527,29 @@ export const StoreLive = Layer.effect(
                 )
             }
             value = config
+          } else if (/^packages\/s_[a-f0-9]{64}\/manifest\.json$/u.test(key)) {
+            yield* Effect.try({
+              try: () => protectArtifactRead(root, key.split("/")[1]!),
+              catch: (error) =>
+                error instanceof SkillsError
+                  ? error
+                  : fail("STORAGE_ERROR", "Could not protect an artifact read."),
+            })
+            if (!(yield* fs.exists(location(key)))) return undefined
+            const raw = yield* fs.readFileString(location(key))
+            value = yield* Effect.try({
+              try: () => JSON.parse(raw),
+              catch: () => fail("STATE_CORRUPT", "Artifact manifest is corrupt.", { key }),
+            })
           } else {
+            if (key.startsWith("snapshots/") || key.startsWith("objects/"))
+              return yield* Effect.fail(
+                fail(
+                  "STATE_CUTOVER_REQUIRED",
+                  "Retired consumer storage is not readable. Select current content again.",
+                ),
+              )
             value = yield* state.read(key)
-            if (
-              value === undefined &&
-              key.startsWith("snapshots/") &&
-              (yield* fs.exists(location(key)))
-            )
-              value = yield* recoverSnapshot(key)
           }
           if (value === undefined) return undefined
           return yield* Effect.try({

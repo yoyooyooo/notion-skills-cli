@@ -25,6 +25,7 @@ import { currentUploadFileSpec } from "./shared-current-upload.ts"
 import { canonicalSharedJson } from "./shared-records.ts"
 import { sha256 } from "./store.ts"
 import { nativeFileTransport, validateNativeMarkdown } from "./shared-native-markdown.ts"
+import { importedDefaultContext } from "./default-context-veto.ts"
 
 export type CurrentWriteAuthority =
   | { readonly kind: "resource" }
@@ -257,13 +258,19 @@ export function prepareCurrentSkillWrite(input: CurrentSkillWriteInput) {
         (input.default_context !== undefined && typeof input.default_context !== "boolean")
       )
         throw invalid("Current enablement and default-context values must be booleans.")
+      const mainFile = input.files.find((file) => file.path === main)
+      if (mainFile === undefined) throw invalid("The exact main file is missing.")
+      const defaultContext =
+        kind === "skill"
+          ? importedDefaultContext(mainFile.bytes, input.default_context)
+          : input.default_context
       return {
         skill_id,
         kind,
         name: validateDisplayName(input.name),
         description: validateDescription(input.description),
         ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
-        ...(input.default_context === undefined ? {} : { default_context: input.default_context }),
+        ...(defaultContext === undefined ? {} : { default_context: defaultContext }),
         ...(input.relations === undefined
           ? {}
           : {
@@ -420,6 +427,13 @@ export function copyValidatedCurrentSkillWrite(input: PreparedCurrentSkillWrite)
         throw invalid("The prepared current Skill metadata is invalid.")
       planSharedFiles({ base: value.files, mounts: [], overrides: [], entrypoint: value.main })
       assertSharedFileReferences(value.files)
+      const main = value.files.find((file) => file.path === value.main)
+      if (
+        value.kind === "skill" &&
+        (main === undefined ||
+          importedDefaultContext(main.bytes, value.default_context) !== value.default_context)
+      )
+        throw invalid("The prepared Default Context bypasses the exact main file's veto.")
       const ids = new Set<string>()
       let bytes = 0
       for (const file of value.files) {

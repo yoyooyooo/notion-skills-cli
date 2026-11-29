@@ -17,6 +17,8 @@ import {SnapshotSchema} from ${JSON.stringify(core + "model.ts")};
 import {loadSnapshot} from ${JSON.stringify(core + "snapshot.ts")};
 import {fileRef} from ${JSON.stringify(core + "ref.ts")};
 import {skillIdentity} from ${JSON.stringify(core + "shared-content.ts")};
+import {artifactFileKey,artifactManifestKey} from ${JSON.stringify(core + "artifact-files.ts")};
+import {selectionSnapshotIdentityInput} from ${JSON.stringify(core + "snapshot-identity.ts")};
 const root=${JSON.stringify(root)};
 const boundary=Layer.effect(FileSystem.FileSystem,Effect.map(FileSystem.FileSystem,fs=>({...fs,${boundary}}))).pipe(Layer.provide(NodeServices.layer));
 const services=Layer.merge(NodeServices.layer,boundary);
@@ -25,9 +27,7 @@ const store=yield* Store;
 const bytes=new TextEncoder().encode('durable content');
 const hash=yield* sha256(bytes);
 const recordId=skillIdentity('9da21cdf-3065-52cc-adb1-6fb46cd795e6','fixture');
-const id='s_'+(yield* sha256(JSON.stringify(['scope',recordId,hash])));
-const key='snapshots/'+id+'.json';
-const snapshot={snapshot_id:id,scope:'scope',version_id:hash,entrypoint:'SKILL.md',created_at:123,
+const snapshot={snapshot_id:'',scope:'scope',version_id:hash,entrypoint:'SKILL.md',created_at:123,
 record:{id:recordId,kind:'skill',entrypoint:'SKILL.md',
 locator:{type:'shared_skill',library_id:'9da21cdf-3065-52cc-adb1-6fb46cd795e6',skill_id:'fixture',
 page_id:'00000000-0000-4000-8000-000000000001',
@@ -35,6 +35,8 @@ database_id:'00000000-0000-4000-8000-000000000003',
 data_source_id:'00000000-0000-4000-8000-000000000004'},
 name:'fixture',alias:'fixture',description:'fixture',ref:fileRef(recordId,'SKILL.md'),enabled:true,default_context:false},
 files:[{path:'SKILL.md',bytes:bytes.length,sha256:hash,mode:'100644'}]};
+const id='s_'+(yield* sha256(selectionSnapshotIdentityInput(snapshot)));snapshot.snapshot_id=id;
+const key=artifactManifestKey(id),bodyKey=artifactFileKey(id,'SKILL.md');
 ${body}}).pipe(Effect.provide(StoreLive.pipe(Layer.provideMerge(services))),Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv())))).catch(e=>{console.error(String(e));process.exitCode=1});`
   const args = ["--input-type=module", "-e", code]
   const env = {
@@ -66,11 +68,11 @@ async function temporary(run: (directory: string) => Promise<void>) {
   }
 }
 const publish =
-  "yield* store.writeBytes('objects/'+hash,bytes);yield* store.writeJson(key,snapshot);console.log('published')"
+  "yield* store.writeBytes(bodyKey,bytes,{mode:0o444});yield* store.writeJson(key,snapshot);console.log('published')"
 const consume =
-  "const recovered=yield* loadSnapshot(id);console.log(JSON.stringify(recovered));console.log(new TextDecoder().decode(yield* store.readBytes('objects/'+recovered.files[0].sha256)))"
+  "const recovered=yield* loadSnapshot(id);console.log(JSON.stringify(recovered));console.log(new TextDecoder().decode(yield* store.readBytes(artifactFileKey(recovered.snapshot_id,recovered.files[0].path))))"
 
-test("first nested directory parent barrier failure cannot publish a snapshot pointer", () =>
+test("first nested directory parent barrier failure cannot publish a package manifest", () =>
   temporary(async (directory) => {
     const root = join(directory, "first", "nested", "state")
     const initialized = await launch(root, "console.log('initialized')").done
@@ -83,7 +85,11 @@ test("first nested directory parent barrier failure cannot publish a snapshot po
     expect(failed.exit).not.toBe(0)
     expect(failed.stderr).toContain("Could not durably publish local content")
     const order = failed.stdout.trim().split("\n")
-    expect(order.indexOf("sync:" + root + "/objects")).toBeLessThan(order.indexOf("sync:" + root))
+    expect(
+      order.findIndex(
+        (line) => line.startsWith("sync:" + root + "/packages/") && line.endsWith("/tree"),
+      ),
+    ).toBeLessThan(order.indexOf("sync:" + root))
     expect(order.indexOf("sync:" + root)).toBeLessThan(
       order.indexOf("sync:" + join(directory, "first", "nested")),
     )
@@ -96,13 +102,13 @@ test("first nested directory parent barrier failure cannot publish a snapshot po
     expect(failed.stdout).not.toContain("published")
     const object = await launch(
       root,
-      "console.log(new TextDecoder().decode(yield* store.readBytes('objects/'+hash)))",
+      "console.log(new TextDecoder().decode(yield* store.readBytes(bodyKey)))",
     ).done
     expect(object.exit, object.stderr).toBe(0)
     expect(object.stdout.trim()).toBe("durable content")
     const pointers = await launch(
       root,
-      "console.log(JSON.stringify(yield* store.listKeys('snapshots/')))",
+      "console.log(JSON.stringify(yield* store.listKeys('packages/')))",
     ).done
     expect(pointers.exit, pointers.stderr).toBe(0)
     expect(pointers.stdout.trim()).toBe("[]")
@@ -113,33 +119,35 @@ test("first nested directory parent barrier failure cannot publish a snapshot po
     ).toBe("SQLite format 3\u0000")
     const canonical = await launch(
       root,
-      "console.log((yield* store.readJson('snapshots/missing.json',SnapshotSchema))===undefined)",
+      "console.log((yield* store.readJson('packages/s_'+ '0'.repeat(64)+'/manifest.json',SnapshotSchema))===undefined)",
     ).done
     expect(canonical.exit, canonical.stderr).toBe(0)
     expect(canonical.stdout.trim()).toBe("true")
   }))
 
-test("reuse requires its own file and directory barriers before publishing a pointer", () =>
+test("reuse requires its own file and directory barriers before publishing a manifest", () =>
   temporary(async (directory) => {
     const root = join(directory, "state")
-    expect((await launch(root, "yield* store.writeBytes('objects/'+hash,bytes)").done).exit).toBe(0)
+    expect(
+      (await launch(root, "yield* store.writeBytes(bodyKey,bytes,{mode:0o444})").done).exit,
+    ).toBe(0)
     for (const target of ["file", "directory"]) {
       const failed = await launch(
         root,
         publish,
-        `open:(p,o)=>Effect.map(fs.open(p,o),file=>Object.create(file,{sync:{value:(p.includes('/objects/')&& !p.endsWith('.pending') && ${JSON.stringify(target)}==='file')||(p===root+'/objects'&&${JSON.stringify(target)}==='directory')?Effect.fail(new Error('reuse barrier failed')):file.sync}}))`,
+        `open:(p,o)=>Effect.map(fs.open(p,o),file=>Object.create(file,{sync:{value:(p.includes('/tree/')&& !p.endsWith('.pending') && ${JSON.stringify(target)}==='file')||(p.endsWith('/tree')&&${JSON.stringify(target)}==='directory')?Effect.fail(new Error('reuse barrier failed')):file.sync}}))`,
       ).done
       expect(failed.exit).not.toBe(0)
       expect(failed.stderr).toContain("Could not durably publish local content")
       const pointers = await launch(
         root,
-        "console.log(JSON.stringify(yield* store.listKeys('snapshots/')))",
+        "console.log(JSON.stringify(yield* store.listKeys('packages/')))",
       ).done
       expect(pointers.exit, pointers.stderr).toBe(0)
       expect(pointers.stdout.trim()).toBe("[]")
       const retained = await launch(
         root,
-        "console.log(new TextDecoder().decode(yield* store.readBytes('objects/'+hash)))",
+        "console.log(new TextDecoder().decode(yield* store.readBytes(bodyKey)))",
       ).done
       expect(retained.exit, retained.stderr).toBe(0)
       expect(retained.stdout.trim()).toBe("durable content")
@@ -156,7 +164,7 @@ test("two publishers reuse an installed object while its first publisher is kill
     const first = launch(
       root,
       publish,
-      `link:(a,b)=>Effect.andThen(fs.link(a,b),b.includes('/objects/')?Effect.andThen(Effect.sync(()=>console.log('object-installed')),Effect.never):Effect.void)`,
+      `link:(a,b)=>Effect.andThen(fs.link(a,b),b.includes('/tree/')?Effect.andThen(Effect.sync(()=>console.log('object-installed')),Effect.never):Effect.void)`,
     )
     const [signal] = (await once(first.worker.stdout, "data")) as [Buffer]
     expect(signal.toString()).toContain("object-installed")
@@ -172,13 +180,13 @@ test("two publishers reuse an installed object while its first publisher is kill
     expect(consumer.stdout).toContain("durable content")
   }))
 
-test("killed manifest publisher is recovered by a fresh snapshot consumer with its original timestamp", () =>
+test("killed manifest publisher leaves one directly readable manifest with its original timestamp", () =>
   temporary(async (directory) => {
     const root = join(directory, "state")
     const first = launch(
       root,
       publish,
-      `open:(p,o)=>Effect.map(fs.open(p,o),file=>Object.create(file,{sync:{value:p===root+'/snapshots'?Effect.andThen(Effect.sync(()=>console.log('manifest-installed')),Effect.never):file.sync}}))`,
+      `link:(a,b)=>Effect.andThen(fs.link(a,b),b.endsWith('/manifest.json')?Effect.andThen(Effect.sync(()=>console.log('manifest-installed')),Effect.never):Effect.void)`,
     )
     const signal = await Promise.race([
       once(first.worker.stdout, "data").then(([chunk]) => String(chunk)),
@@ -191,18 +199,18 @@ test("killed manifest publisher is recovered by a fresh snapshot consumer with i
     await first.done
     const before = await launch(
       root,
-      "console.log(JSON.stringify(yield* store.listKeys('snapshots/')))",
+      "console.log(JSON.stringify(yield* store.listKeys('packages/')))",
     ).done
-    expect(before.stdout.trim()).toBe("[]")
+    expect(before.stdout).toContain("packages/s_")
     const consumer = await launch(root, consume).done
     expect(consumer.exit, consumer.stderr).toBe(0)
     expect(consumer.stdout).toContain('"created_at":123')
     expect(consumer.stdout).toContain("durable content")
     const after = await launch(
       root,
-      "console.log(JSON.stringify(yield* store.listKeys('snapshots/')))",
+      "console.log(JSON.stringify(yield* store.listKeys('packages/')))",
     ).done
-    expect(after.stdout).toContain("snapshots/s_")
+    expect(after.stdout).toContain("packages/s_")
   }))
 
 test("concurrent snapshot publishers with different clocks retain one canonical timestamp", () =>
@@ -214,7 +222,7 @@ test("concurrent snapshot publishers with different clocks retain one canonical 
         (createdAt) =>
           launch(
             root,
-            `snapshot.created_at=${createdAt};yield* store.writeBytes('objects/'+hash,bytes);yield* store.writeJson(key,snapshot);const canonical=yield* loadSnapshot(id);console.log(JSON.stringify(canonical))`,
+            `snapshot.created_at=${createdAt};yield* store.writeBytes(bodyKey,bytes,{mode:0o444});yield* store.writeJson(key,snapshot);const canonical=yield* loadSnapshot(id);console.log(JSON.stringify(canonical))`,
           ).done,
       ),
     )
@@ -297,79 +305,40 @@ test("competing different immutable bytes are refused and retain the winning con
         (value) =>
           launch(
             root,
-            `yield* store.writeBytes('objects/contended',new TextEncoder().encode(${JSON.stringify(value)}))`,
+            `yield* store.writeBytes(artifactFileKey(id,'contended'),new TextEncoder().encode(${JSON.stringify(value)}))`,
           ).done,
       ),
     )
     expect(results.filter((result) => result.exit === 0)).toHaveLength(1)
-    const retained = await readFile(join(root, "objects", "contended"), "utf8")
+    const id = (await launch(root, "console.log(id)").done).stdout.trim()
+    const retained = await readFile(join(root, "packages", id, "tree", "contended"), "utf8")
     expect(["winner-a", "winner-b"]).toContain(retained)
     const refused = await launch(
       root,
-      `yield* store.writeBytes('objects/contended',new TextEncoder().encode('different'))`,
+      `yield* store.writeBytes(artifactFileKey(id,'contended'),new TextEncoder().encode('different'))`,
     ).done
     expect(refused.exit).not.toBe(0)
-    expect(await readFile(join(root, "objects", "contended"), "utf8")).toBe(retained)
+    expect(await readFile(join(root, "packages", id, "tree", "contended"), "utf8")).toBe(retained)
   }))
 
-test("invalid orphan identity and corrupt referenced bytes never become registered snapshots", () =>
+test("invalid manifest identity and corrupt referenced bytes never become consumable packages", () =>
   temporary(async (directory) => {
     for (const invalid of ["identity", "object"]) {
       const root = join(directory, invalid)
       const retained = await launch(
         root,
-        `yield* store.writeBytes('objects/'+hash,bytes);yield* store.writeBytes(key,new TextEncoder().encode(JSON.stringify(${JSON.stringify(invalid)}==='identity'?{...snapshot,version_id:'different-version'}:snapshot)));${invalid === "object" ? "yield* (yield* FileSystem.FileSystem).writeFile(root+'/objects/'+hash,new TextEncoder().encode('corrupt'));" : ""}`,
+        `yield* store.writeBytes(bodyKey,bytes,{mode:0o444});yield* store.writeBytes(key,new TextEncoder().encode(JSON.stringify(${JSON.stringify(invalid)}==='identity'?{...snapshot,version_id:'different-version'}:snapshot)));${invalid === "object" ? "yield* (yield* FileSystem.FileSystem).chmod(root+'/'+bodyKey,0o644);yield* (yield* FileSystem.FileSystem).writeFile(root+'/'+bodyKey,new TextEncoder().encode('corrupt'));" : ""}`,
       ).done
       expect(retained.exit, retained.stderr).toBe(0)
       const id = (await launch(root, "console.log(id)").done).stdout.trim()
-      const manifest = await readFile(join(root, "snapshots", id + ".json"), "utf8")
+      const manifest = await readFile(join(root, "packages", id, "manifest.json"), "utf8")
       const consumer = await launch(root, consume).done
       expect(consumer.exit).not.toBe(0)
       const pointers = await launch(
         root,
-        "console.log(JSON.stringify(yield* store.listKeys('snapshots/')))",
+        "console.log(JSON.stringify(yield* store.listKeys('packages/')))",
       ).done
-      expect(pointers.stdout.trim()).toBe("[]")
-      expect(await readFile(join(root, "snapshots", id + ".json"), "utf8")).toBe(manifest)
+      expect(pointers.stdout).toContain("packages/" + id)
+      expect(await readFile(join(root, "packages", id, "manifest.json"), "utf8")).toBe(manifest)
     }
-  }))
-test("garbage collection keeps the current selected manifest and retires unreachable objects only through Trash", () =>
-  temporary(async (directory) => {
-    const root = join(directory, "gc")
-    const published = await launch(root, publish).done
-    expect(published.exit, published.stderr).toBe(0)
-    const orphan = await launch(
-      root,
-      "const orphan=new TextEncoder().encode('orphan');const orphanHash=yield* sha256(orphan);yield* store.writeBytes('objects/'+orphanHash,orphan);console.log(orphanHash)",
-    ).done
-    expect(orphan.exit, orphan.stderr).toBe(0)
-    const orphanHash = orphan.stdout.trim()
-    const applied = await launch(
-      root,
-      "console.log(JSON.stringify(yield* garbageCollectCache()))",
-      "",
-      "import {garbageCollectCache} from " + JSON.stringify(core + "cache.ts") + ";",
-    ).done
-    expect(applied.exit, applied.stderr).toBe(0)
-    const result = JSON.parse(applied.stdout.trim())
-    expect(result).toMatchObject({
-      operation: "cache_gc",
-      dry_run: false,
-      online: false,
-      unreachable_snapshots: [],
-      unreachable_objects: [orphanHash],
-    })
-    const id = (await launch(root, "console.log(id)").done).stdout.trim()
-    expect(await readFile(join(root, "snapshots", id + ".json"), "utf8")).toContain(id)
-    const orphanPath = join(root, "objects", orphanHash)
-    if (process.platform === "darwin") {
-      expect(result.retained).toEqual([])
-      await expect(readFile(orphanPath)).rejects.toThrow()
-    } else {
-      expect(result.retained).toEqual([orphanPath])
-      expect(await readFile(orphanPath, "utf8")).toBe("orphan")
-    }
-    const referenced = await launch(root, consume).done
-    expect(referenced.exit, referenced.stderr).toBe(0)
-    expect(referenced.stdout).toContain("durable content")
   }))

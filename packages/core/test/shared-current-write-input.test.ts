@@ -37,6 +37,43 @@ const sourceAuthority = {
 } satisfies NonNullable<CurrentSkillWriteInput["files"][number]["authority"]>
 
 describe("current write input boundaries", () => {
+  test("complete input derives the veto from only its exact main and retains creation or overwrite defaults", async () => {
+    const deny = bytes("---\ndisable-model-invocation: true\n---\n# Main\n")
+    const allow = bytes("---\ndisable-model-invocation: false\n---\n# Main\n")
+    for (const selected of [undefined, false, true]) {
+      const create = { ...input([{ path: "SKILL.md", bytes: deny }]), default_context: selected }
+      const plan = await run(prepareCurrentSkillWrite(create))
+      expect(plan.default_context).toBe(false)
+      expect((await run(copyValidatedCurrentSkillWrite(plan))).default_context).toBe(false)
+      const noVeto = await run(
+        prepareCurrentSkillWrite({
+          ...input([
+            { path: "SKILL.md", bytes: allow },
+            { path: "supporting/SKILL.md", bytes: deny },
+          ]),
+          default_context: selected,
+        }),
+      )
+      expect(noVeto.default_context).toBe(selected)
+    }
+    const plan = await run(prepareCurrentSkillWrite(input([{ path: "SKILL.md", bytes: deny }])))
+    await expect(
+      run(copyValidatedCurrentSkillWrite({ ...plan, default_context: true })),
+    ).rejects.toMatchObject({ code: "CURRENT_WRITE_INPUT_INVALID" })
+    await expect(
+      run(
+        prepareCurrentSkillWrite(
+          input([
+            {
+              path: "SKILL.md",
+              bytes: bytes('---\ndisable-model-invocation: "true"\n---\n# Main\n'),
+            },
+          ]),
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "DEFAULT_CONTEXT_VETO_UNKNOWN" })
+  })
+
   test("the complete input cannot remove a file that its main or a child still references", async () => {
     for (const files of [
       [{ path: "SKILL.md", bytes: bytes("[Guide](references/guide.md)\n") }],

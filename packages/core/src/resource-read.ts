@@ -1,4 +1,6 @@
 import { Cause, Effect, Option, Schema } from "effect"
+import { isAbsolute, join } from "node:path"
+import { artifactLocal } from "./artifact-files.ts"
 import { validateSnapshotManifest } from "./cache.ts"
 import { libraryId as resolveLibraryId } from "./catalog.ts"
 import type { VerifiedManifest } from "./consumer-model.ts"
@@ -23,7 +25,7 @@ import { validateSharedRecordIdentity } from "./shared-content.ts"
 import { ImmutableByteReadPolicy } from "./shared-immutable-read.ts"
 import { canonicalSharedJson } from "./shared-records.ts"
 import { boundSnapshotPath } from "./snapshot.ts"
-import { sha256 } from "./store.ts"
+import { Store, sha256 } from "./store.ts"
 
 export * from "./resource-read-model.ts"
 
@@ -286,6 +288,9 @@ export function decodeResourceReadResult(value: unknown, expected?: ResourceRead
       catch: invalidProof,
     })
     if (
+      result.local.artifact_id !== snapshot.snapshot_id ||
+      !isAbsolute(result.local.directory) ||
+      result.local.entry_path !== join(result.local.directory, snapshot.entrypoint) ||
       !same(result.budget, budgetFor(input)) ||
       result.files.length !== selected.length ||
       result.manifest_sha256 !== (yield* sha256(canonicalSharedJson(result.manifest))) ||
@@ -368,6 +373,7 @@ function readReady(input: ResourceReadInput, options: ResourceReadOptions) {
       version: RESOURCE_READ_CONTRACT_VERSION,
       status: "ready",
       manifest,
+      local: artifactLocal((yield* Store).root, snapshot),
       manifest_sha256: yield* sha256(canonicalSharedJson(manifest)),
       selection: {
         scope: snapshot.scope,

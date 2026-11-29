@@ -1,3 +1,4 @@
+import { artifactFileKey } from "./artifact-files.ts"
 import { Clock, Crypto, Effect, FileSystem, Path, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import {
@@ -514,7 +515,7 @@ function prepareSelectedInScope(
                 { id, bytes: main.bytes, max_instruction_bytes: budget.maxInstructionBytes },
               ),
             )
-          const bytes = yield* store.readBytes(`objects/${main.sha256}`)
+          const bytes = yield* store.readBytes(artifactFileKey(snapshot.snapshot_id, main.path))
           if (bytes.byteLength !== main.bytes || (yield* sha256(bytes)) !== main.sha256)
             return yield* Effect.fail(
               fail(

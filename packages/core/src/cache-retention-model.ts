@@ -65,7 +65,7 @@ export function cacheRecordProtection(key: string, value: unknown): readonly str
   const row = property(value)
   const reasons: string[] = []
   if (key.startsWith("operations/")) reasons.push("pending_intent")
-  if (key.startsWith("snapshots/")) reasons.push("fixed_local_bytes")
+  if (key.startsWith("packages/")) reasons.push("fixed_local_bytes")
   if (key.startsWith("content-restrictions/")) reasons.push("custom_content_restriction")
   if (row.access_denied !== undefined || key.startsWith("cache/identities/"))
     reasons.push("authorization_fact")

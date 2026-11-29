@@ -1,652 +1,507 @@
-import { discoverRegisteredSourceMembers } from "../../core/src/shared-source-member-discovery.ts"
-import { withCurrentInvocationBudget } from "../../core/src/shared-current-invocation.ts"
-import { loadSharedLibrary } from "../../core/src/shared-library.ts"
-import { libraryId } from "../../core/src/catalog.ts"
-import { resolveLibrary as coreResolveLibrary } from "../../core/src/shared-library.ts"
-import { selectedLibraryId } from "../../core/src/library-selection.ts"
 import {
-  readCandidateSnapshot as coreReadCandidateSnapshot,
-  type CandidateSnapshotResult,
-} from "../../core/src/candidate-snapshot.ts"
+  cancellation,
+  distribution,
+  installedOperation,
+  processConsumer,
+  zero,
+} from "./consumer-handoff.ts"
 import { resolve } from "node:path"
-import { randomUUID } from "node:crypto"
-import { Cause, Effect, Exit, Option } from "effect"
-import packageManifest from "../package.json" with { type: "json" }
-import {
-  consume as coreConsume,
-  decodeConsumeInput,
-  decodeConsumeResult as coreDecodeConsumeResult,
-  type ConsumeOptions as CoreConsumeOptions,
-} from "../../core/src/consumer.ts"
-import {
-  CONSUMER_CONTRACT_VERSION,
-  type ConsumeInput,
-  type ConsumeResult,
-} from "../../core/src/consumer-model.ts"
+import { Effect } from "effect"
 import { fail, property, SkillsError } from "../../core/src/model.ts"
-import { noConsumptionWrites } from "../../core/src/consumption-effects.ts"
-import {
-  readSkill as coreReadSkill,
-  listSkill as coreListSkill,
-  resolveReference as coreResolveReference,
-  type ReadOptions,
-  type ResolveReferenceOptions as CoreResolveReferenceOptions,
-} from "../../core/src/snapshot.ts"
+import { consume as coreConsume, decodeConsumeInput } from "../../core/src/consumer.ts"
+import { CONSUMER_CONTRACT_VERSION } from "../../core/src/consumer-model.ts"
+import { fileRef } from "../../core/src/ref.ts"
+import type { PrepareBinding } from "../../core/src/graph-prepare-model.ts"
+import { readSkill as coreReadSkill, listSkill as coreListSkill } from "../../core/src/snapshot.ts"
 import {
   readResources as coreReadResources,
   decodeResourceReadInput,
-  decodeResourceReadResult as coreDecodeResourceReadResult,
-  type ResourceReadOptions as CoreResourceReadOptions,
 } from "../../core/src/resource-read.ts"
-import {
-  RESOURCE_READ_CONTRACT_VERSION,
-  type ResourceReadInput,
-  type ResourceReadResult,
-} from "../../core/src/resource-read-model.ts"
-import { localRuntime } from "./runtime.ts"
-import {
-  runRuntimeOperation,
-  runLocalRuntimeOperation,
-  type OperationOptions,
-  type OperationServices,
-} from "./operation-runtime.ts"
 import {
   listCatalog as coreListCatalog,
   listSkills as coreListSkills,
   validateListPage,
-  type ListCatalogOptions as CoreListCatalogOptions,
-  type ListCatalogDirectoryOptions as CoreListCatalogDirectoryOptions,
-  type ListSkillsOptions as CoreListSkillsOptions,
-  type ListCatalogResult,
-  type ListCatalogDirectoryResult,
-  type ListSkillsResult,
 } from "../../core/src/catalog-consumption.ts"
+import { credentialLocalIdentity, ScopeSchema } from "../../core/src/cache.ts"
 import {
-  getMcpAuthStatus,
-  loginMcp,
-  logoutMcp,
-  setMcpToken,
-  resolveMcpCredential,
-  type McpAuthOptions,
-  type McpAuthStatus,
-  type McpAuthorizationRequest,
-} from "../../core/src/notion-mcp-auth.ts"
+  NotionCredentialProvider,
+  NotionCredentialProviderLive,
+} from "../../core/src/notion-credential.ts"
+import { selectedLibraryId } from "../../core/src/library-selection.ts"
+import { Store } from "../../core/src/store.ts"
 import {
-  getNotionMcpIdentity,
-  searchNotionMcp,
-  verifyNotionMcpSource,
-} from "../../core/src/notion-mcp-client.ts"
+  runLocalRuntimeOperation,
+  runOfflineRuntimeOperation,
+  type OperationOptions,
+} from "./operation-runtime.ts"
 import {
-  contentSearchSource,
-  assertContentSearchSource,
-  admitContentSearchMatches,
-  validateContentSearchInput,
-  type ContentSearchInput,
-  type ContentSearchResult,
-} from "../../core/src/notion-mcp-search.ts"
+  consumerServiceRequest,
+  serviceOperationOptions,
+  type ConsumerServiceMethod,
+  type ServiceCallOptions,
+} from "./consumer-service-client.ts"
+import type * as Operations from "./service-operations.ts"
+import {
+  decodeConsumeResult as decodeCoreConsumeResult,
+  decodeResourceReadResult as decodeCoreResourceReadResult,
+  validateSdkOptions,
+} from "./service-operations.ts"
+import { noConsumptionWrites } from "../../core/src/consumption-effects.ts"
+import {
+  RESOURCE_READ_CONTRACT_VERSION,
+  RESOURCE_READ_DEFAULT_BUDGET,
+} from "../../core/src/resource-read-model.ts"
 
-export { SOURCE_MATERIALIZATION_VERSION } from "../../core/src/shared-source-materialization-model.ts"
-export type {
-  SourceMemberCandidate,
-  SourceMemberDiscovery,
-  SourceMaterializationTarget,
-} from "../../core/src/shared-source-materialization-model.ts"
-/** Read-only registration/upstream discovery. This never enters management. */
-export function discoverSourceMembers(
-  input: {
-    readonly library: string
-    readonly query?: string
-    readonly source_id?: string
-    readonly requires_of?: string
-  },
-  options: SdkOptions = {},
-) {
-  return runOperation(
-    () =>
-      withCurrentInvocationBudget(
-        Effect.gen(function* () {
-          const library = yield* loadSharedLibrary(yield* libraryId(input.library))
-          return yield* discoverRegisteredSourceMembers(library, input)
-        }),
-      ).pipe(Effect.map(({ result }) => result)),
-    options,
-  )
+export type LocalReservation = {
+  readonly instance_id: string
+  readonly reservation_id: string
+  readonly expires_at: number
 }
+export type LocalHandoff = { readonly local_reservation?: LocalReservation }
+export type ConsumeResult = Operations.ConsumeResult & LocalHandoff
+export type ResourceReadResult = Operations.ResourceReadResult & LocalHandoff
 
-export const SDK_VERSION = 3
-export { SKILL_REF_VERSION } from "../../core/src/skill-ref.ts"
-/** Selected CLI can expose the complete HTTP ledger independently of compact
- * stdout, with an exact closed-output SHA-256 proof. Not remote authority. */
-export const COMMAND_OUTPUT_PROOF_VERSION = 1
-export const PACKAGE_VERSION = packageManifest.version
-export { CONTENT_SEARCH_CONTRACT_VERSION } from "../../core/src/notion-mcp-search.ts"
-export type {
-  ContentSearchInput,
-  ContentSearchResult,
-  ContentSearchRecord,
-} from "../../core/src/notion-mcp-search.ts"
-export type { McpAuthStatus, McpAuthorizationRequest } from "../../core/src/notion-mcp-auth.ts"
-export { CONSUMPTION_EFFECTS_VERSION } from "../../core/src/consumption-effects.ts"
-export type { ConsumptionEffects } from "../../core/src/consumption-effects.ts"
+export type * from "./service-operations.ts"
+export type * from "../../core/src/local-distribution.ts"
 export {
+  SDK_VERSION,
+  PACKAGE_VERSION,
+  SKILL_REF_VERSION,
+  COMMAND_OUTPUT_PROOF_VERSION,
+  SOURCE_MATERIALIZATION_VERSION,
+  CONTENT_SEARCH_CONTRACT_VERSION,
+  CONSUMPTION_EFFECTS_VERSION,
   CONSUMER_CONTRACT_VERSION,
   SOURCE_IDENTITY_COMPILER,
-} from "../../core/src/consumer-model.ts"
-export type {
-  ConsumeInput,
-  ConsumeResult,
-  ConsumeReady,
-  ConsumeEntry,
-  VerifiedManifest,
-} from "../../core/src/consumer-model.ts"
-export { SkillsError } from "../../core/src/model.ts"
-export { parseDuration } from "../../core/src/cache.ts"
-export { compareNativeMarkdown } from "../../core/src/shared-native-markdown.ts"
-export { resolveCatalogReference } from "../../core/src/catalog-reference.ts"
-export { READ_OUTPUT_PROOF_VERSION } from "../../core/src/snapshot.ts"
-export type { RequestMetricsSnapshot } from "../../core/src/request-metrics.ts"
-export {
+  SkillsError,
+  parseDuration,
+  compareNativeMarkdown,
+  resolveCatalogReference,
+  READ_OUTPUT_PROOF_VERSION,
   RESOURCE_READ_CONTRACT_VERSION,
   RESOURCE_READ_EFFECTS_VERSION,
   RESOURCE_READ_DEFAULT_BUDGET,
   RESOURCE_READ_MAX_BUDGET,
-} from "../../core/src/resource-read-model.ts"
-export type {
-  ResourceReadInput,
-  ResourceReadResult,
-  ResourceReadReady,
-  ResourceReadFile,
-} from "../../core/src/resource-read-model.ts"
+  CANDIDATE_SNAPSHOT_CONTRACT_VERSION,
+  readCandidateSnapshot,
+  selectLibrary,
+  mcpAuthStatus,
+  mcpLogin,
+  mcpLogout,
+  mcpSetToken,
+} from "./service-operations.ts"
 
-export interface SdkOptions extends OperationOptions {}
-
-export type { CandidateSnapshotResult, CandidateDenial } from "../../core/src/candidate-snapshot.ts"
-export const CANDIDATE_SNAPSHOT_CONTRACT_VERSION = 1
-
-/** Local discovery only; stale metadata never authorizes Skill consumption. */
-export function readCandidateSnapshot(
-  options: SdkOptions & { readonly library?: string } = {},
-): Promise<CandidateSnapshotResult> {
-  return runLocalRuntimeOperation(() => {
-    validateSdkOptions(options)
-    return coreReadCandidateSnapshot(options)
-  }, options)
-}
-
-/** Capture the canonical local selection without contacting Notion. */
-export function selectLibrary(
-  options: SdkOptions & { readonly library?: string } = {},
-): Promise<string> {
-  return runLocalRuntimeOperation(() => {
-    validateSdkOptions(options)
-    return selectedLibraryId(options.library)
-  }, options)
-}
-
-export function resolveLibrary(options: SdkOptions & { readonly library?: string } = {}) {
-  return runOperation(() => coreResolveLibrary(options), options)
-}
-export type { SharedLibrary } from "../../core/src/shared-library-model.ts"
-
-export type McpOptions = Pick<SdkOptions, "env" | "cwd" | "signal"> &
-  Pick<McpAuthOptions, "profile" | "deadline" | "onAuthorize" | "serverUrl">
-export type ContentSearchOptions = McpOptions & { readonly library: string }
-
-function mcpOptions(options: McpOptions): McpAuthOptions {
-  const env = { ...(options.env ?? process.env) }
-  const home = env.HOME ?? env.USERPROFILE
-  const root =
-    env.NTN_SKILLS_CONFIG_HOME ??
-    (env.XDG_CONFIG_HOME === undefined
-      ? home === undefined
-        ? undefined
-        : resolve(options.cwd ?? ".", home, ".config", "ntn-skills")
-      : resolve(options.cwd ?? ".", env.XDG_CONFIG_HOME, "ntn-skills"))
+function reservationFrom(value: unknown): LocalReservation | undefined {
+  if (value === undefined) return undefined
+  const selected = property(value)
+  if (
+    typeof selected.instance_id !== "string" ||
+    typeof selected.reservation_id !== "string" ||
+    !Number.isSafeInteger(selected.expires_at)
+  )
+    throw fail(
+      "SERVICE_PROTOCOL_MISMATCH",
+      "The service returned an invalid local reference handoff.",
+    )
   return {
-    env,
-    ...(root === undefined ? {} : { configHome: resolve(options.cwd ?? ".", root) }),
-    profile: options.profile,
-    serverUrl: options.serverUrl,
-    signal: options.signal,
-    deadline: options.deadline,
-    onAuthorize: options.onAuthorize,
-    resolveIdentity: getNotionMcpIdentity,
+    instance_id: selected.instance_id,
+    reservation_id: selected.reservation_id,
+    expires_at: Number(selected.expires_at),
   }
 }
-
-/** MCP authentication is independent of the REST service and never returns credentials. */
-export function mcpAuthStatus(options: McpOptions = {}): Promise<McpAuthStatus> {
-  return getMcpAuthStatus(mcpOptions(options))
-}
-export function mcpLogin(options: McpOptions = {}): Promise<McpAuthStatus> {
-  return loginMcp(mcpOptions(options))
-}
-export function mcpLogout(options: McpOptions = {}): Promise<McpAuthStatus> {
-  return logoutMcp(mcpOptions(options))
-}
-export function mcpSetToken(
-  token: string | undefined,
-  options: McpOptions = {},
-): Promise<McpAuthStatus> {
-  return setMcpToken(token, mcpOptions(options))
-}
-
-async function withinSearchDeadline<A>(
-  deadline: number,
-  signal: AbortSignal | undefined,
-  run: (signal: AbortSignal) => Promise<A>,
-): Promise<A> {
-  if (!Number.isSafeInteger(deadline) || deadline <= Date.now())
-    throw fail("MCP_TIMEOUT", "Content search reached its deadline.")
-  if (signal?.aborted) throw fail("MCP_CANCELLED", "Content search was cancelled.")
-  const controller = new AbortController()
-  const cancel = () => controller.abort()
-  signal?.addEventListener("abort", cancel, { once: true })
-  const timer = setTimeout(cancel, deadline - Date.now())
-  try {
-    const value = await run(controller.signal)
-    if (signal?.aborted) throw fail("MCP_CANCELLED", "Content search was cancelled.")
-    if (controller.signal.aborted || Date.now() >= deadline)
-      throw fail("MCP_TIMEOUT", "Content search reached its deadline.")
-    return value
-  } catch (error) {
-    if (signal?.aborted) throw fail("MCP_CANCELLED", "Content search was cancelled.")
-    if (controller.signal.aborted || Date.now() >= deadline)
-      throw fail("MCP_TIMEOUT", "Content search reached its deadline.")
-    throw error
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener("abort", cancel)
-  }
-}
-
-/** Remote discovery only. Every returned page is admitted by fresh REST metadata;
- * Views and local pins are untouched and the result never claims exact byte matching. */
-export async function contentSearch(
-  input: ContentSearchInput,
-  options: ContentSearchOptions,
-): Promise<ContentSearchResult> {
-  const request = validateContentSearchInput(input)
-  if (typeof options?.library !== "string" || !options.library.trim())
-    throw fail("INVALID_ARGUMENT", "Content search requires one explicit Library root.")
-  const env = { ...(options.env ?? process.env) }
-  const complete = { ...options, env }
-  const deadline = options.deadline ?? Date.now() + 360_000
-  const before = await withinSearchDeadline(
-    Math.min(deadline, Date.now() + 30_000),
-    options.signal,
-    (signal) => runOperation(() => contentSearchSource(options.library), { ...complete, signal }),
-  )
-  const auth = mcpOptions({ ...complete, deadline: Math.min(deadline, Date.now() + 300_000) })
-  let credential = await resolveMcpCredential({
-    ...auth,
-    interactive: options.onAuthorize !== undefined,
-  })
-  return withinSearchDeadline(
-    Math.min(deadline, Date.now() + 60_000),
-    options.signal,
-    async (signal) => {
-      const searchDeadline = Math.min(deadline, Date.now() + 60_000)
-      const authorized = credential
-      credential = await resolveMcpCredential({
-        ...mcpOptions({ ...complete, signal, deadline: searchDeadline }),
-        interactive: false,
-      })
-      if (
-        credential.connectionId !== authorized.connectionId ||
-        credential.grantEpoch !== authorized.grantEpoch
-      )
-        throw fail("MCP_SEARCH_STALE", "The MCP connection changed after authorization.")
-      const runtime = { ...complete, signal }
-      const selected = await runOperation(() => contentSearchSource(options.library), runtime)
-      assertContentSearchSource(before, selected)
-      const perform = async () => {
-        await credential.assertCurrent()
-        if (selected.workspaceId !== null && selected.workspaceId !== credential.workspaceId)
-          throw fail(
-            "MCP_SOURCE_UNAVAILABLE",
-            "The MCP workspace does not match the selected REST library.",
-          )
-        const connection = {
-          bearer: credential.bearer,
-          serverUrl: options.serverUrl,
-          signal,
-          deadline: searchDeadline,
-        }
-        // Access to the same physical entry binds the verified MCP workspace to this REST source.
-        await verifyNotionMcpSource({ ...connection, pageId: selected.source.database_id })
-        await credential.assertCurrent()
-        return searchNotionMcp({
-          ...connection,
-          query: request.query,
-          pageSize: request.limit,
-          pageUrl: `https://www.notion.so/${selected.source.shared_library.library_id.replaceAll("-", "")}`,
-        })
-      }
-      let remote
-      try {
-        remote = await perform()
-      } catch (error) {
-        if (
-          !(error instanceof SkillsError) ||
-          error.code !== "MCP_AUTH_REQUIRED" ||
-          credential.kind !== "oauth"
-        )
-          throw error
-        credential = await resolveMcpCredential({
-          ...auth,
-          signal,
-          deadline: searchDeadline,
-          interactive: false,
-          forceRefresh: true,
-        })
-        if (
-          credential.connectionId !== authorized.connectionId ||
-          credential.grantEpoch !== authorized.grantEpoch
-        )
-          throw fail(
-            "MCP_SEARCH_STALE",
-            "The MCP connection changed while refreshing the search credential.",
-          )
-        remote = await perform()
-      }
-      await credential.assertCurrent()
-      const admission = await runOperation(
-        () => admitContentSearchMatches(selected, remote.matches),
-        runtime,
-      )
-      const latest = await runOperation(() => contentSearchSource(options.library), runtime)
-      assertContentSearchSource(selected, latest)
-      await credential.assertCurrent()
-      const partial =
-        remote.notices.length > 0 ||
-        admission.rejected > 0 ||
-        remote.matches.length >= request.limit
-      const notices = [
-        {
-          code: "REMOTE_NON_EXHAUSTIVE",
-          message:
-            "Notion remote matches may include titles and display projections. Empty results do not prove absence, and matches do not prove exact current file bytes.",
-        },
-        ...(remote.notices.length === 0
-          ? []
-          : [
-              {
-                code: "REMOTE_NOTICE",
-                message:
-                  "The remote service reported search limitations. Local eligibility checks still apply.",
-              },
-            ]),
-        ...(admission.rejected === 0
-          ? []
-          : [
-              {
-                code: "RESULTS_FILTERED",
-                message:
-                  "Some remote matches could not be admitted under current library eligibility.",
-              },
-            ]),
-      ]
-      return {
-        kind: "results",
-        records: admission.records,
-        connection: { id: credential.connectionId, grantEpoch: credential.grantEpoch },
-        resultId: randomUUID(),
-        coverage: "remote_non_exhaustive",
-        partial,
-        notices,
-        exhaustive: false,
-      }
-    },
-  )
-}
-
-export type ConsumeOptions = SdkOptions & Omit<CoreConsumeOptions, "signal" | "onEffects">
-
-export type ReadSkillOptions = SdkOptions & Omit<ReadOptions, "onEffects">
-export type ReadSkillResult = Effect.Success<ReturnType<typeof coreReadSkill>>
-export type ResolveReferenceOptions = SdkOptions & Omit<CoreResolveReferenceOptions, "onEffects">
-export type ResolveReferenceResult = Effect.Success<ReturnType<typeof coreResolveReference>>
-export type ListSkillOptions = SdkOptions & NonNullable<Parameters<typeof coreListSkill>[1]>
-export type ListSkillResult = Effect.Success<ReturnType<typeof coreListSkill>>
-export type ResourceReadOptions = SdkOptions & Omit<CoreResourceReadOptions, "signal" | "onEffects">
-export type ListCatalogOptions = SdkOptions & CoreListCatalogOptions
-export type ListCatalogDirectoryOptions = SdkOptions & CoreListCatalogDirectoryOptions
-export type ListSkillsOptions = SdkOptions & CoreListSkillsOptions
-export { CATALOG_DIRECTORY_CONTRACT_VERSION } from "../../core/src/catalog-consumption.ts"
-export type {
-  CatalogDirectorySelection,
-  CatalogReadOutcome,
-  ListCatalogResult,
-  ListCatalogDirectoryResult,
-  ListSkillsResult,
-} from "../../core/src/catalog-consumption.ts"
-
-/** Complete metadata-only directory; no CLI subprocess or second cache identity request. */
-export function listCatalog(
-  options: ListCatalogDirectoryOptions,
-): Promise<ListCatalogDirectoryResult>
-export function listCatalog(options?: ListCatalogOptions): Promise<ListCatalogResult>
-export function listCatalog(
-  options: ListCatalogOptions | ListCatalogDirectoryOptions = {},
-): Promise<ListCatalogResult | ListCatalogDirectoryResult> {
-  // Narrow before the operation factory so each overload keeps its success type.
-  return "directory" in options
-    ? runOperation(() => coreListCatalog(options), options)
-    : runOperation(() => coreListCatalog(options), options)
-}
-
-/** Bounded explicit discovery. count/has_more never imply exhaustive source coverage. */
-export function listSkills(options: ListSkillsOptions = {}): Promise<ListSkillsResult> {
-  return runOperation(() => {
-    validateListPage(options)
-    return coreListSkills(options)
-  }, options)
-}
-
-function runOperation<A>(
-  operation: () => Effect.Effect<A, SkillsError, OperationServices>,
-  options: SdkOptions,
-): Promise<A> {
-  return runRuntimeOperation(() => {
-    validateSdkOptions(options)
-    return operation()
-  }, options)
-}
-
-function validateSdkOptions(options: SdkOptions): void {
-  if (Object.hasOwn(options, "database") || Object.hasOwn(options, "entry"))
-    throw fail(
-      "INVALID_ARGUMENT",
-      "SDK v3 selects an exact Library root with library; retired database/entry selectors are not accepted.",
-    )
-  if (Object.hasOwn(options, "readOnly"))
-    throw fail(
-      "INVALID_ARGUMENT",
-      "readOnly is not an SDK option. Consumption never writes to Notion.",
-    )
-}
-
-/** Exact targets only. Resolve current names from listCatalog before this single preparation. */
-export async function consume(
-  input: unknown,
-  options: ConsumeOptions = {},
-): Promise<ConsumeResult> {
-  let effects = noConsumptionWrites()
-  try {
-    return await runOperation(
-      () =>
-        coreConsume(decodeConsumeInput(input), {
-          library: options.library,
-          execution: options.execution,
-          metrics: options.metrics,
-          onEffects: (value) => {
-            effects = value
-          },
-        }),
-      options,
-    )
-  } catch (error) {
-    if (!(error instanceof SkillsError)) throw error
-    if (error.code === "CANCELLED")
-      return {
-        version: CONSUMER_CONTRACT_VERSION,
-        status: "cancelled",
-        reason: "interrupted",
-        effects,
-      }
-    return {
-      version: CONSUMER_CONTRACT_VERSION,
-      status: "failed",
-      effects,
-      error: {
-        code: error.code,
-        message: error.message,
-        details: { ...property(error.details), effects },
-      },
-    }
-  }
-}
-
-/** Pure proof validation using the same decoder as consume; no Store or HTTP service. */
 export async function decodeConsumeResult(
   value: unknown,
-  expected?: ConsumeInput,
+  expected?: Operations.ConsumeInput,
 ): Promise<ConsumeResult> {
-  const result = await Effect.runPromiseExit(
-    coreDecodeConsumeResult(value, expected).pipe(Effect.provide(localRuntime)),
-  )
-  if (Exit.isSuccess(result)) return result.value
-  throw Option.getOrUndefined(Cause.findErrorOption(result.cause)) ?? Cause.squash(result.cause)
+  const { local_reservation, ...proof } = property(value)
+  const decoded = await decodeCoreConsumeResult(proof, expected)
+  const handoff = reservationFrom(local_reservation)
+  return handoff ? { ...decoded, local_reservation: handoff } : decoded
 }
-
-/** A fixed resource set shares one runtime, owner admission and selected object acquisition. */
-export async function readResources(
-  input: unknown,
-  options: ResourceReadOptions = {},
-): Promise<ResourceReadResult> {
-  let effects = noConsumptionWrites()
-  try {
-    return await runOperation(
-      () =>
-        coreReadResources(decodeResourceReadInput(input), {
-          library: options.library,
-          offline: options.offline,
-          onEffects: (value) => {
-            effects = value
-          },
-        }),
-      options,
-    )
-  } catch (error) {
-    if (!(error instanceof SkillsError)) throw error
-    if (error.code === "CANCELLED")
-      return {
-        version: RESOURCE_READ_CONTRACT_VERSION,
-        status: "cancelled",
-        reason: "interrupted",
-        effects,
-      }
-    return {
-      version: RESOURCE_READ_CONTRACT_VERSION,
-      status: "failed",
-      effects,
-      error: {
-        code: error.code,
-        message: error.message,
-        details: { ...property(error.details), effects },
-      },
-    }
-  }
-}
-
-/** Pure resource proof validation; no Store or HTTP service is acquired. */
 export async function decodeResourceReadResult(
   value: unknown,
-  expected?: ResourceReadInput,
+  expected?: Operations.ResourceReadInput,
 ): Promise<ResourceReadResult> {
-  const result = await Effect.runPromiseExit(
-    coreDecodeResourceReadResult(value, expected).pipe(Effect.provide(localRuntime)),
-  )
-  if (Exit.isSuccess(result)) return result.value
-  throw Option.getOrUndefined(Cause.findErrorOption(result.cause)) ?? Cause.squash(result.cause)
+  const { local_reservation, ...proof } = property(value)
+  const decoded = await decodeCoreResourceReadResult(proof, expected)
+  const handoff = reservationFrom(local_reservation)
+  return handoff ? { ...decoded, local_reservation: handoff } : decoded
 }
 
-/** Core read shape, without the CLI ok wrapper. Fixed File refs preserve the same checks. */
-export async function readSkill(
+/** One versioned IPC owner; rich proofs retain the independent core decoders. */
+async function remote<T>(
+  method: ConsumerServiceMethod,
+  input: unknown,
+  options: ServiceCallOptions = {},
+  decode?: (value: unknown) => Promise<T>,
+): Promise<T> {
+  let submitted = false,
+    reported = false
+  let handoff: LocalReservation | undefined
+  try {
+    if (options.signal?.aborted) throw cancellation()
+    validateSdkOptions(options)
+    const selected = serviceOperationOptions({
+      ...options,
+      consumer: options.consumer ?? processConsumer,
+    })
+    submitted = true
+    const response = property(
+      await consumerServiceRequest(method, { value: input, options: selected }, options),
+    )
+    if (!Object.hasOwn(response, "value") || !Object.hasOwn(response, "request_metrics"))
+      throw fail("SERVICE_PROTOCOL_MISMATCH", "The service operation envelope is incomplete.")
+    if (response.request_metrics !== null) {
+      const metrics = property(response.request_metrics)
+      if (
+        typeof metrics.total_requests !== "number" ||
+        typeof metrics.request_bytes !== "number" ||
+        typeof metrics.response_bytes !== "number" ||
+        !Array.isArray(metrics.trace)
+      )
+        throw fail("SERVICE_PROTOCOL_MISMATCH", "The service request metrics are invalid.")
+    }
+    reported = true
+    options.onRequestMetrics?.(
+      response.request_metrics as Parameters<NonNullable<OperationOptions["onRequestMetrics"]>>[0],
+    )
+    handoff = reservationFrom(response.local_reservation)
+    const value = decode ? await decode(response.value) : (response.value as T)
+    if (options.signal?.aborted) throw cancellation()
+    if (handoff === undefined) return value
+    if (value === null || typeof value !== "object")
+      throw fail("SERVICE_PROTOCOL_MISMATCH", "A reference handoff requires an artifact result.")
+    if (options.consumer === undefined) {
+      await distribution(options).commit(handoff)
+      return value
+    }
+    return Object.assign(value, { local_reservation: handoff })
+  } catch (error) {
+    if (handoff) await distribution(options).release(handoff)
+    if (!reported) options.onRequestMetrics?.(submitted ? null : zero(options))
+    throw error
+  }
+}
+
+export async function consume(
+  input: unknown,
+  options: Operations.ConsumeOptions = {},
+): Promise<ConsumeResult> {
+  let started = false
+  try {
+    const decoded = decodeConsumeInput(input)
+    started = true
+    if (decoded.freshness?.policy === "offline")
+      return await installedOperation(
+        () =>
+          runOfflineRuntimeOperation(
+            () =>
+              coreConsume(decoded, {
+                library: options.library,
+                execution: options.execution,
+                metrics: options.metrics,
+              }),
+            options,
+          ),
+        options,
+      )
+    return await remote("consume", decoded, options, decodeConsumeResult)
+  } catch (error) {
+    if (!started) options.onRequestMetrics?.(zero(options))
+    if (!(error instanceof SkillsError)) throw error
+    const effects = noConsumptionWrites()
+    return error.code === "CANCELLED"
+      ? { version: CONSUMER_CONTRACT_VERSION, status: "cancelled", reason: "interrupted", effects }
+      : {
+          version: CONSUMER_CONTRACT_VERSION,
+          status: "failed",
+          effects,
+          error: { code: error.code, message: error.message, details: error.details },
+        }
+  }
+}
+export async function readResources(
+  input: unknown,
+  options: Operations.ResourceReadOptions = {},
+): Promise<ResourceReadResult> {
+  const startedAt = Date.now()
+  let started = false
+  try {
+    const decoded = decodeResourceReadInput(input)
+    started = true
+    if (options.offline)
+      return await installedOperation(
+        () => runOfflineRuntimeOperation(() => coreReadResources(decoded, options), options),
+        options,
+      )
+    const timeBudgetMs = decoded.budget?.timeBudgetMs ?? RESOURCE_READ_DEFAULT_BUDGET.timeBudgetMs
+    try {
+      return await remote(
+        "readResources",
+        decoded,
+        { ...options, deadline: startedAt + timeBudgetMs },
+        decodeResourceReadResult,
+      )
+    } catch (error) {
+      if (error instanceof SkillsError && error.code === "SERVICE_WAIT_TIMEOUT")
+        throw fail(
+          "RESOURCE_TIME_BUDGET",
+          "Resource reading exceeded its complete-operation time budget.",
+          { time_budget_ms: timeBudgetMs },
+        )
+      throw error
+    }
+  } catch (error) {
+    if (!started) options.onRequestMetrics?.(zero(options))
+    if (!(error instanceof SkillsError)) throw error
+    const effects = noConsumptionWrites()
+    return error.code === "CANCELLED"
+      ? {
+          version: RESOURCE_READ_CONTRACT_VERSION,
+          status: "cancelled",
+          reason: "interrupted",
+          effects,
+        }
+      : {
+          version: RESOURCE_READ_CONTRACT_VERSION,
+          status: "failed",
+          effects,
+          error: { code: error.code, message: error.message, details: error.details },
+        }
+  }
+}
+export function readSkill(
   target: string,
-  options: ReadSkillOptions = {},
-): Promise<ReadSkillResult> {
-  let effects = noConsumptionWrites()
-  try {
-    return await runOperation(
-      () =>
-        coreReadSkill(target, {
-          library: options.library,
-          path: options.path,
-          from: options.from,
-          lines: options.lines,
-          output: options.output,
-          authoring: options.authoring,
-          refresh: options.refresh,
-          offline: options.offline,
-          maxAge: options.maxAge,
-          onEffects: (value) => {
-            effects = value
-          },
-        }),
-      options,
+  options: Operations.ReadSkillOptions = {},
+): Promise<Operations.ReadSkillResult> {
+  const selected = options.output
+    ? { ...options, output: resolve(options.cwd ?? ".", options.output) }
+    : options
+  if (selected.offline)
+    return installedOperation(
+      () => runOfflineRuntimeOperation(() => coreReadSkill(target, selected), selected),
+      selected,
     )
-  } catch (error) {
-    if (error instanceof SkillsError)
-      throw fail(error.code, error.message, { ...property(error.details), effects })
-    throw error
-  }
+  return remote("readSkill", target, selected)
 }
-
-/** Resolve a relative path from an exact fixed containing File. The returned
- * target identity lets hosts apply their own target session pin before reading. */
-export async function resolveReference(
-  relative: string,
-  options: ResolveReferenceOptions,
-): Promise<ResolveReferenceResult> {
-  let effects = noConsumptionWrites()
-  try {
-    return await runOperation(
-      () =>
-        coreResolveReference(relative, {
-          from: options.from,
-          library: options.library,
-          refresh: options.refresh,
-          offline: options.offline,
-          maxAge: options.maxAge,
-          onEffects: (value) => {
-            effects = value
-          },
-        }),
-      options,
-    )
-  } catch (error) {
-    if (error instanceof SkillsError)
-      throw fail(error.code, error.message, { ...property(error.details), effects })
-    throw error
-  }
-}
-
-/** Core files shape. Fixed refs read the verified manifest without acquiring file objects. */
 export function listSkill(
   target: string,
-  options: ListSkillOptions = {},
-): Promise<ListSkillResult> {
-  return runOperation(
-    () =>
-      coreListSkill(target, {
-        library: options.library,
-        path: options.path,
-        refresh: options.refresh,
-        offline: options.offline,
-        maxAge: options.maxAge,
-      }),
-    options,
-  )
+  options: Operations.ListSkillOptions = {},
+): Promise<Operations.ListSkillResult> {
+  if (options.offline)
+    return installedOperation(
+      () => runOfflineRuntimeOperation(() => coreListSkill(target, options), options),
+      options,
+    )
+  return remote("listSkill", target, options)
+}
+export function resolveReference(
+  relative: string,
+  options: Operations.ResolveReferenceOptions,
+): Promise<Operations.ResolveReferenceResult> {
+  return remote("resolveReference", relative, options)
+}
+export function resolveLibrary(
+  options: Operations.SdkOptions & { readonly library?: string } = {},
+): ReturnType<typeof Operations.resolveLibrary> {
+  return remote("resolveLibrary", undefined, options)
+}
+export function discoverSourceMembers(
+  input: Parameters<typeof Operations.discoverSourceMembers>[0],
+  options: Operations.SdkOptions = {},
+): ReturnType<typeof Operations.discoverSourceMembers> {
+  return remote("discoverSourceMembers", input, options)
+}
+export function contentSearch(
+  input: Operations.ContentSearchInput,
+  options: Operations.ContentSearchOptions,
+): ReturnType<typeof Operations.contentSearch> {
+  return remote("contentSearch", input, options)
+}
+export function listCatalog(
+  options: Operations.ListCatalogOptions = {},
+): Promise<Operations.ListCatalogResult> {
+  if (options.offline)
+    return runOfflineRuntimeOperation(() => {
+      validateSdkOptions(options)
+      return coreListCatalog(options)
+    }, options)
+  return remote("listCatalog", undefined, options)
+}
+export async function listSkills(
+  options: Operations.ListSkillsOptions = {},
+): Promise<Operations.ListSkillsResult> {
+  try {
+    validateSdkOptions(options)
+    validateListPage(options)
+  } catch (error) {
+    options.onRequestMetrics?.(zero(options))
+    throw error
+  }
+  if (options.offline) return runOfflineRuntimeOperation(() => coreListSkills(options), options)
+  return remote("listSkills", undefined, options)
+}
+
+type LocalOptions = OperationOptions & { readonly library?: string }
+async function localBinding(options: LocalOptions) {
+  return runLocalRuntimeOperation(() => {
+    validateSdkOptions(options)
+    return Effect.gen(function* () {
+      const library_id = yield* selectedLibraryId(options.library)
+      const credential = yield* Effect.flatMap(
+        NotionCredentialProvider,
+        (provider) => provider.resolve,
+      ).pipe(Effect.provide(NotionCredentialProviderLive))
+      const identity = yield* credentialLocalIdentity(credential.identity)
+      const store = yield* Store
+      const mapped = yield* store.readJson(`cache/identities/${identity.key}.json`, ScopeSchema)
+      if (!mapped)
+        return yield* Effect.fail(
+          fail(
+            "CACHE_SCOPE_UNAVAILABLE",
+            "This credential has no accepted local scope. Ask the consumption service to sync this Library.",
+          ),
+        )
+      return { scope: mapped.scope, library_id }
+    })
+  }, options)
+}
+
+/** Read existing files and metadata only. Importing the SDK starts no service. */
+export async function readLocalView(options: LocalOptions = {}) {
+  return distribution(options).readLocalView(await localBinding(options))
+}
+export async function readInstalled(
+  input: {
+    readonly artifact_id: string
+    readonly scope?: string
+    readonly library?: string
+    readonly complete?: boolean
+  },
+  options: OperationOptions = {},
+) {
+  const binding = await localBinding({ ...options, library: input.library })
+  if (input.scope !== undefined && input.scope !== binding.scope)
+    throw fail("CACHE_SCOPE_UNAVAILABLE", "The artifact belongs to another credential scope.")
+  return distribution(options).readInstalled({
+    ...binding,
+    artifact_id: input.artifact_id,
+    complete: input.complete,
+  })
+}
+
+/** Prepare the full selected closure directly from the one installed file Store. */
+export async function consumeInstalled(
+  input: {
+    readonly library?: string
+    readonly artifact_ids: readonly string[]
+    readonly requires?: readonly string[]
+    readonly purpose?: "use" | "inspect"
+    readonly sessionBindings?: readonly PrepareBinding[]
+  },
+  options: Operations.ConsumeOptions = {},
+): Promise<ConsumeResult> {
+  const localOptions = { ...options, onRequestMetrics: undefined }
+  try {
+    if (!Array.isArray(input.artifact_ids) || input.artifact_ids.length === 0)
+      throw fail("INVALID_ARGUMENT", "Installed consumption requires at least one exact artifact.")
+    const binding = await localBinding({
+      ...localOptions,
+      library: input.library ?? options.library,
+    })
+    const local = distribution(options)
+    const supplied = new Map((input.sessionBindings ?? []).map((value) => [value.record.id, value]))
+    const rootArtifacts = new Set(input.artifact_ids)
+    const installed = await Promise.all(
+      [...new Set([...input.artifact_ids, ...(input.requires ?? [])])].map((artifact_id) =>
+        local.readInstalled({ ...binding, artifact_id }),
+      ),
+    )
+    for (const value of installed) {
+      const manifest = value.manifest
+      if (supplied.has(manifest.record.id)) continue
+      const main = manifest.files.find((file) => file.path === manifest.entrypoint)
+      if (!main) throw fail("LOCAL_ARTIFACT_INVALID", "The installed manifest has no main file.")
+      supplied.set(manifest.record.id, {
+        record: manifest.record,
+        scope: manifest.scope,
+        snapshot_id: manifest.snapshot_id,
+        version_id: manifest.version_id,
+        body_sha256: main.sha256,
+        ref: fileRef(manifest.record.id, manifest.entrypoint, manifest.snapshot_id),
+      })
+    }
+    const targets = installed
+      .filter((value) => rootArtifacts.has(value.manifest.snapshot_id))
+      .map((value) => {
+        const selected = supplied.get(value.manifest.record.id)
+        if (!selected)
+          throw fail("LOCAL_ARTIFACT_INVALID", "The root selection has no immutable binding.")
+        return selected.ref
+      })
+    return await consume(
+      {
+        version: CONSUMER_CONTRACT_VERSION,
+        targets,
+        purpose: input.purpose ?? "use",
+        sessionBindings: [...supplied.values()],
+        freshness: { policy: "offline" },
+      },
+      { ...localOptions, library: input.library ?? options.library },
+    )
+  } finally {
+    options.onRequestMetrics?.(zero(options))
+  }
+}
+export async function reserveLocalSelection(
+  input: {
+    readonly library?: string
+    readonly scope?: string
+    readonly instance_id: string
+    readonly pid: number
+    readonly bindings?: readonly string[]
+    readonly artifacts?: readonly string[]
+  },
+  options: OperationOptions = {},
+) {
+  const binding = await localBinding({ ...options, library: input.library })
+  if (input.scope !== undefined && input.scope !== binding.scope)
+    throw fail("CACHE_SCOPE_UNAVAILABLE", "The selection belongs to another credential scope.")
+  return distribution(options).reserve({
+    ...binding,
+    instance_id: input.instance_id,
+    pid: input.pid,
+    bindings: input.bindings,
+    artifacts: input.artifacts,
+  })
+}
+export function commitLocalSelection(
+  input: { readonly instance_id: string; readonly reservation_id: string },
+  options: OperationOptions = {},
+) {
+  return distribution(options).commit(input)
+}
+export function releaseLocalSelection(
+  input: { readonly instance_id: string; readonly reservation_id?: string },
+  options: OperationOptions = {},
+) {
+  return distribution(options).release(input)
+}
+export function serviceSync(
+  input: { readonly library?: string } = {},
+  options: OperationOptions = {},
+) {
+  return consumerServiceRequest("sync", input, options)
+}
+export function serviceStatus(options: OperationOptions = {}) {
+  return consumerServiceRequest("status", {}, options)
+}
+
+/** CLI consumer adapters use the same service owner and private operation set. */
+export function serviceConsumerOperation<T>(
+  method: ConsumerServiceMethod,
+  input: unknown,
+  options: OperationOptions = {},
+): Promise<T> {
+  return remote(method, input, options)
 }

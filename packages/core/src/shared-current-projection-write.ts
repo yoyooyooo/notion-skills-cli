@@ -1,3 +1,4 @@
+import { acquisitionObjectKey } from "./artifact-files.ts"
 import { posix } from "node:path"
 import { Crypto, Effect } from "effect"
 import { markLocalContentRestriction } from "./content-restrictions.ts"
@@ -251,7 +252,7 @@ export function prepareCurrentProjectionFiles(
     const bytesByPath = new Map<string, Uint8Array>()
     for (const file of files) {
       if (file.content.kind === "native") continue
-      const cached = yield* store.readBytes("objects/" + file.content.sha256).pipe(
+      const cached = yield* store.readBytes(acquisitionObjectKey(file.content.sha256)).pipe(
         Effect.catchIf(
           (error) => error.code === "SNAPSHOT_MISSING",
           () => Effect.succeed(undefined),
@@ -285,7 +286,7 @@ export function prepareCurrentProjectionFiles(
         const bytes = yield* verifyBytes(file, original.bytes)
         if (acquired.local_paths.includes(content.source_path))
           yield* markLocalContentRestriction(content.sha256)
-        yield* store.writeBytes("objects/" + content.sha256, bytes)
+        yield* store.writeBytes(acquisitionObjectKey(content.sha256), bytes)
         bytesByPath.set(file.path, bytes)
       }
     }
@@ -309,7 +310,7 @@ export function prepareCurrentProjectionFiles(
           owner: { kind: "skill", page_id: index.page_id },
           content,
         }).pipe(Effect.flatMap((value) => verifyBytes(file, value)))
-        yield* store.writeBytes("objects/" + content.sha256, bytes)
+        yield* store.writeBytes(acquisitionObjectKey(content.sha256), bytes)
       }
       if (bytes === undefined)
         return yield* Effect.fail(

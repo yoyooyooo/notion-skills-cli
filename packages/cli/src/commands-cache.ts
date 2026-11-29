@@ -108,33 +108,26 @@ export const cacheClearCommand = defineCommand(
   withConstraints(cacheClearConstraints),
   Command.withShortDescription("Retire disposable SQL observations without deleting content"),
   Command.withDescription(
-    "Retires latest/catalog observation rows and their generation fences. It performs no filesystem deletion or Trash operation. Pinned snapshots, content objects, bindings, plans, receipts and baselines survive.",
+    "Retires latest/catalog observation rows and their generation fences. It performs no filesystem deletion or Trash operation. Pinned artifacts, installed files, bindings, plans, receipts and baselines survive.",
   ),
 )
 export const cacheGcCommand = defineCommand(
   "gc",
   {
-    library: libraryFlag,
-    online: switchFlag(
-      "online",
-      "Prove selected records absent from one complete refreshed catalog",
-    ),
     dryRun: dryRunFlag,
   },
   (config) =>
     Effect.gen(function* () {
       yield* emit(
         yield* garbageCollectCache({
-          library: Option.getOrUndefined(config.library),
-          online: config.online,
           dryRun: config.dryRun,
         }),
       )
     }),
 ).pipe(
-  Command.withShortDescription("Move unreachable historical snapshots and objects to system Trash"),
+  Command.withShortDescription("Move unreferenced installed packages to system Trash"),
   Command.withDescription(
-    "Requires a proven unreachable reference closure. Offline mode keeps every referenced historical snapshot. --online requires one complete refreshed catalog and skips incomplete or unauthorized scopes. --dry-run changes nothing.",
+    "Uses the shared local reference barrier. Current V, actual managed links, accepted session pins, live preparation and unfinished management operations protect packages. Candidate and confirmed-exit recovery windows are bounded; process age never proves death. --dry-run changes nothing.",
   ),
 )
 export const cacheCapacityCommand = defineCommand(
@@ -185,7 +178,7 @@ export const cacheRetentionCommand = defineCommand("retention", {}, () =>
     "Inspect local growth, owners and protection without network access",
   ),
   Command.withDescription(
-    "Counts active and retired rebuildable SQL payloads, protected state, unique content objects, and allocated SQLite/WAL/SHM separately. Unknown external sessions, references and sizes remain unknown; no remote audit or write is started.",
+    "Counts active and retired rebuildable SQL payloads, protected state, installed artifact files, and allocated SQLite/WAL/SHM separately. Unknown external sessions, references and sizes remain unknown; no remote audit or write is started.",
   ),
 )
 

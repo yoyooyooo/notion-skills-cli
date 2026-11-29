@@ -1,11 +1,9 @@
 import { Clock, Effect, Option, Stdio, Stream } from "effect"
 import { Argument, Command } from "effect/cli"
-import { consume } from "../../core/src/consumer.ts"
+import { consumeTarget } from "./consumer-command-operations.ts"
+import { commandMetrics } from "./command-metrics.ts"
 import { defineCommand, withConstraints } from "../../core/src/command-schema.ts"
 import { fail, property, SkillsError } from "../../core/src/model.ts"
-import { bindEntryTarget } from "../../core/src/catalog.ts"
-import { fileRef, parseTarget } from "../../core/src/ref.ts"
-import { Notion } from "../../core/src/notion.ts"
 import {
   libraryFlag,
   emit,
@@ -32,21 +30,6 @@ export const useCommand = defineCommand(
         return yield* Effect.fail(fail("INVALID_ARGUMENT", "--metrics requires --json."))
       const startedAt = yield* Clock.currentTimeMillis
       const policy = yield* readPolicy(config)
-      const target = yield* Effect.try({
-        try: () => parseTarget(config.selector),
-        catch: (error) =>
-          error instanceof SkillsError
-            ? error
-            : fail("INVALID_ARGUMENT", "Invalid Skill reference."),
-      })
-      const bound = yield* bindEntryTarget(target, {
-        ...policy,
-        library: Option.getOrUndefined(config.library),
-      })
-      const selected =
-        bound.kind === "skill"
-          ? fileRef(bound.selector, bound.path ?? "", bound.snapshot)
-          : config.selector
       const freshness = policy.offline
         ? { policy: "offline" as const }
         : policy.refresh
@@ -54,13 +37,10 @@ export const useCommand = defineCommand(
           : policy.maxAge !== undefined
             ? { policy: "max_age" as const, max_age_ms: policy.maxAge }
             : { policy: "default" as const }
-      const result = yield* consume(
-        { version: 1, targets: [selected], purpose: "use", freshness },
-        {
-          library: Option.getOrUndefined(config.library),
-          metrics: config.metrics,
-        },
-      )
+      const result = yield* consumeTarget(config.selector, freshness, {
+        library: Option.getOrUndefined(config.library),
+        metrics: config.metrics,
+      })
       if (result.status === "failed")
         return yield* Effect.fail(
           fail(result.error.code, result.error.message, {
@@ -78,7 +58,7 @@ export const useCommand = defineCommand(
             ? {
                 ...result,
                 elapsed_ms: (yield* Clock.currentTimeMillis) - startedAt,
-                request_metrics: (yield* Notion).requestMetrics?.(),
+                request_metrics: yield* commandMetrics,
               }
             : result,
         )

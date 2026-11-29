@@ -651,7 +651,7 @@ describe("bounded target observations preserve identity and failure boundaries",
             : "SHARED_GRAPH_METADATA_INVALID",
       )
       expect(f.readBodyCount()).toBe(0)
-      expect([...f.json.keys()].some((key) => key.startsWith("snapshots/"))).toBe(false)
+      expect([...f.json.keys()].some((key) => key.startsWith("packages/"))).toBe(false)
     },
   )
 

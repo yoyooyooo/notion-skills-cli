@@ -1,3 +1,4 @@
+import { acquisitionObjectKey } from "./artifact-files.ts"
 import { ConfigProvider, Crypto, Effect, Option, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { markLocalContentRestriction } from "./content-restrictions.ts"
@@ -72,7 +73,9 @@ function acquireBlob(
       ) {
         return yield* Effect.fail(corrupt())
       }
-      const retained = yield* store.readBytes(`objects/${cached.sha256}`).pipe(Effect.result)
+      const retained = yield* store
+        .readBytes(acquisitionObjectKey(cached.sha256))
+        .pipe(Effect.result)
       if (retained._tag === "Failure" && retained.failure.code !== "SNAPSHOT_MISSING")
         return yield* Effect.fail(
           retained.failure.code === "STATE_CORRUPT" ? corrupt() : retained.failure,
@@ -96,12 +99,13 @@ function acquireBlob(
       })
       if (options.localContentHashes?.has(cached.sha256))
         yield* markLocalContentRestriction(cached.sha256)
-      if (retained._tag === "Failure") yield* store.writeBytes(`objects/${cached.sha256}`, bytes)
+      if (retained._tag === "Failure")
+        yield* store.writeBytes(acquisitionObjectKey(cached.sha256), bytes)
       return { git_oid: entry.git_oid, sha256: cached.sha256, bytes }
     }
     let bytes: Uint8Array | undefined
     if (entry.sha256 !== undefined) {
-      const known = yield* store.readBytes(`objects/${entry.sha256}`).pipe(Effect.result)
+      const known = yield* store.readBytes(acquisitionObjectKey(entry.sha256)).pipe(Effect.result)
       if (known._tag === "Success") {
         if (
           known.success.length !== entry.bytes ||
@@ -128,7 +132,7 @@ function acquireBlob(
     // Classify verified bytes before either shared object or derived lookup can expose them.
     if (options.localContentHashes?.has(hash)) yield* markLocalContentRestriction(hash)
     // Publish the immutable object before its derived lookup; interruption leaves only a reusable orphan.
-    yield* store.writeBytes(`objects/${hash}`, bytes)
+    yield* store.writeBytes(acquisitionObjectKey(hash), bytes)
     yield* store.writeJson(cacheKey(entry.git_oid), {
       version: 1,
       git_oid: entry.git_oid,
@@ -242,7 +246,7 @@ export function cacheVerifiedFixedGithubFiles(
     )
     const store = yield* Store
     for (const file of verified) {
-      yield* store.writeBytes(`objects/${file.sha256}`, file.content)
+      yield* store.writeBytes(acquisitionObjectKey(file.sha256), file.content)
       yield* store.writeJson(cacheKey(file.git_oid), {
         version: 1,
         git_oid: file.git_oid,

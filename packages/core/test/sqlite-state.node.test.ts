@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { expect, it, test } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { ConfigProvider, Effect, FileSystem, Layer, Schema } from "effect"
@@ -133,7 +134,6 @@ test("canonical Skill identities survive SQLite restart and retiring one Library
     invalidated: false,
   })
   const inspect = `yield* state.run(Effect.gen(function*(){const sql=yield* SqlClient.SqlClient;console.log(JSON.stringify({
-    snapshots:yield* sql\`SELECT record_identity,manifest FROM snapshots ORDER BY record_identity\`,
     observations:yield* sql\`SELECT record_identity,snapshot_id FROM observations ORDER BY record_identity\`,
     fences:yield* sql\`SELECT identity,generation,retired_through FROM cache_fences ORDER BY identity\`
   }))}))`
@@ -143,7 +143,6 @@ test("canonical Skill identities survive SQLite restart and retiring one Library
       snapshots
         .map(
           (snapshot) => `
-      yield* state.write(${JSON.stringify(`snapshots/${snapshot.snapshot_id}.json`)},${JSON.stringify(snapshot)});
       const generation${snapshot === testSnapshot ? "Test" : "Production"}=yield* state.reserve(${JSON.stringify(scope)},${JSON.stringify(snapshot.record.id)});
       yield* state.write(${JSON.stringify(key(snapshot.record.id))},${JSON.stringify(observation(snapshot, 1))});
     `,
@@ -160,11 +159,6 @@ test("canonical Skill identities survive SQLite restart and retiring one Library
         }))
         .sort((a, b) => a.record_identity.localeCompare(b.record_identity)),
     )
-    for (const row of persisted.snapshots) {
-      const manifest = decode(SnapshotSchema, JSON.parse(row.manifest))
-      expect(row.record_identity).toBe(manifest.record.id)
-      expect(manifest.record.locator.type).toBe("shared_skill")
-    }
     const reopened = await child(
       root,
       `console.log(JSON.stringify({
@@ -215,7 +209,6 @@ test("canonical Skill identities survive SQLite restart and retiring one Library
         { identity: testSnapshot.record.id, generation: 2, retired_through: 2 },
       ].sort((a, b) => a.identity.localeCompare(b.identity)),
     )
-    expect(rows.snapshots).toEqual(persisted.snapshots)
   } finally {
     if (process.platform === "darwin") await Effect.runPromise(trashPath(directory))
   }
@@ -364,7 +357,7 @@ it.live("explicit retirement during observation reads never returns a partial ol
           record,
           files: [],
         })
-        yield* store.writeJson(`snapshots/${snapshot.snapshot_id}.json`, snapshot)
+        yield* store.writeJson(artifactManifestKey(snapshot.snapshot_id), snapshot)
         const prefix = `cache/latest/scope/${encodeURIComponent(snapshot.record.id)}`
         const grantKey = `${prefix}/0-grant.json`
         const grantGeneration = yield* store.reserveCacheGeneration("scope", snapshot.record.id)
@@ -443,7 +436,7 @@ it.live("explicit retirement during observation reads never returns a partial ol
           access_denied: "ACCESS_DENIED",
         })
         expect(
-          yield* store.readJson(`snapshots/${snapshot.snapshot_id}.json`, SnapshotSchema),
+          yield* store.readJson(artifactManifestKey(snapshot.snapshot_id), SnapshotSchema),
         ).toEqual(snapshot)
       }).pipe(
         Effect.provide(nodeRuntime(process.cwd()).live),
@@ -628,7 +621,7 @@ test("cache retirement retains only the latest explicit access denial and fences
   }
 })
 
-test("missing objects never produce visible snapshot pointers and standalone backup restores referenced bytes", async () => {
+test("missing package files block manifest publication and standalone backup restores referenced bytes", async () => {
   const directory = await mkdtemp(join(tmpdir(), "ntn-sqlite-content-"))
   const original = Object.fromEntries(
     ["NTN_SKILLS_HOME", "NTN_SKILLS_CONFIG_HOME", "NTN_SKILLS_CACHE_HOME"].map((key) => [
@@ -657,10 +650,12 @@ test("missing objects never produce visible snapshot pointers and standalone bac
           record,
           files: [{ path: "SKILL.md", bytes: bytes.length, sha256: hash }],
         }
-        const key = `snapshots/${snapshot.snapshot_id}.json`
+        const key = artifactManifestKey(snapshot.snapshot_id)
         expect((yield* store.writeJson(key, snapshot).pipe(Effect.result))._tag).toBe("Failure")
         expect(yield* store.readJson(key, SnapshotSchema)).toBeUndefined()
-        yield* store.writeBytes(`objects/${hash}`, bytes)
+        yield* store.writeBytes(artifactFileKey(snapshot.snapshot_id, "SKILL.md"), bytes, {
+          mode: 0o444,
+        })
         yield* store.writeJson(key, snapshot)
         yield* store.writeJson(pendingKey, pending)
         yield* store.backup(join(directory, "backup"))
@@ -671,17 +666,25 @@ test("missing objects never produce visible snapshot pointers and standalone bac
         Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv())),
       ),
     )
-    const restored = await child(
-      join(directory, "backup"),
-      `console.log(JSON.stringify(yield* state.read(${JSON.stringify(`snapshots/${snapshotId}.json`)})))`,
+    const snapshot = decode(
+      SnapshotSchema,
+      JSON.parse(
+        await readFile(join(directory, "backup", artifactManifestKey(snapshotId)), "utf8"),
+      ),
     )
-    expect(restored.exit).toBe(0)
-    const snapshot = JSON.parse(restored.stdout)
     expect(
       new TextDecoder().decode(
-        await readFile(join(directory, "backup/objects", snapshot.files[0].sha256)),
+        await readFile(
+          join(directory, "backup", artifactFileKey(snapshotId, snapshot.files[0]!.path)),
+        ),
       ),
     ).toBe("durable content")
+    const restored = await child(
+      join(directory, "backup"),
+      `console.log(JSON.stringify(yield* state.read(${JSON.stringify(pendingKey)})))`,
+    )
+    expect(restored.exit, restored.stderr).toBe(0)
+    expect(JSON.parse(restored.stdout)).toEqual(pending)
     await writeFile(join(directory, "backup/state.sqlite"), "corrupt")
     expect((await child(join(directory, "backup"), "console.log('must not reach')")).exit).not.toBe(
       0,
@@ -723,14 +726,7 @@ it.live(
       expect(inspect.synchronous).toEqual([{ synchronous: 2 }])
       expect(inspect.foreignKeys).toEqual([{ foreign_keys: 1 }])
       expect(inspect.busyTimeout).toEqual([{ timeout: 2000 }])
-      expect(inspect.snapshots.map((column) => column.name)).toEqual([
-        "id",
-        "scope",
-        "record_identity",
-        "locator",
-        "version_id",
-        "manifest",
-      ])
+      expect(inspect.snapshots).toEqual([])
       expect(inspect.observations.map((column) => column.name)).toEqual([
         "id",
         "scope",
@@ -756,7 +752,6 @@ it.live(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const publisher = yield* sqliteState(join(directory, "state"), fs)
-          yield* publisher.write(`snapshots/${snapshot.snapshot_id}.json`, snapshot)
           const generation = yield* publisher.reserve("scope", identity)
           expect(generation).toBe(1)
           yield* publisher.write(observationKey, {
@@ -775,15 +770,7 @@ it.live(
         Effect.gen(function* () {
           const consumer = yield* sqliteState(join(directory, "state"), fs)
           return {
-            snapshot: yield* consumer.read(`snapshots/${snapshot.snapshot_id}.json`),
             observation: yield* consumer.read(observationKey),
-            snapshotRow: yield* consumer.run(
-              Effect.flatMap(
-                SqlClient.SqlClient,
-                (sql) =>
-                  sql`SELECT record_identity, locator FROM snapshots WHERE id=${snapshot.snapshot_id}`,
-              ),
-            ),
             observationRow: yield* consumer.run(
               Effect.flatMap(
                 SqlClient.SqlClient,
@@ -794,20 +781,10 @@ it.live(
           }
         }),
       )
-      const restored = decode(SnapshotSchema, reopened.snapshot)
-      expect(restored.snapshot_id).toBe(snapshot.snapshot_id)
-      expect(restored.record.id).toBe(identity)
-      expect(restored.record.locator).toEqual(record.locator)
-      expect(restored.record.entrypoint).toBe("SKILL.md")
-      expect(restored.entrypoint).toBe("SKILL.md")
-      expect(restored.version_id).toBe("v_current")
       const observation = decode(ObservationSchema, reopened.observation)
       expect(observation.record_identity).toBe(identity)
       expect(observation.snapshot_id).toBe(snapshot.snapshot_id)
       expect(observation.generation).toBe(1)
-      expect(reopened.snapshotRow).toEqual([
-        { record_identity: identity, locator: JSON.stringify(record.locator) },
-      ])
       expect(reopened.observationRow).toEqual([
         { record_identity: identity, snapshot_id: snapshot.snapshot_id },
       ])

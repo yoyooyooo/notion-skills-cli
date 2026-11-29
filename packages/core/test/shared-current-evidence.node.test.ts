@@ -1,3 +1,8 @@
+import {
+  acquisitionObjectKey,
+  artifactFileKey,
+  artifactManifestKey,
+} from "../src/artifact-files.ts"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { ConfigProvider, Crypto, Effect, Layer, Schema } from "effect"
 import { mkdtemp, readFile, writeFile } from "node:fs/promises"
@@ -160,7 +165,7 @@ function addFile(f: Fixture) {
   f.bodies.set(row.id, "# Newly added supporting file\n")
 }
 
-test("concurrent native selections bind both tree proofs to the actual immutable SQLite winner", async () => {
+test("concurrent native selections bind both tree proofs to the actual immutable file winner", async () => {
   const directory = await mkdtemp(join(tmpdir(), "shared-native-first-writer-"))
   const f = currentSnapshotFixture({ fileCount: 1 })
   const resource = await f.resource(
@@ -183,19 +188,17 @@ test("concurrent native selections bind both tree proofs to the actual immutable
         let stopped = false
         return {
           ...h.store,
-          readJson: (key, schema) =>
-            Effect.gen(function* () {
-              const value = yield* h.store.readJson(key, schema)
-              if (!stopped && key.startsWith("snapshots/") && value === undefined) {
-                stopped = true
-                missing[actor]!.resolve({ key, at: Date.now() })
-                yield* Effect.promise(() => release[actor]!.promise)
-              }
-              return value
-            }),
           writeJson: (key, value, options) =>
             Effect.gen(function* () {
-              if (key.startsWith("snapshots/")) candidates[actor] = structuredClone(value)
+              if (key.startsWith("packages/")) {
+                candidates[actor] = structuredClone(value)
+                const existing = yield* h.store.readJson(key, Schema.Unknown)
+                if (!stopped && existing === undefined) {
+                  stopped = true
+                  missing[actor]!.resolve({ key, at: Date.now() })
+                  yield* Effect.promise(() => release[actor]!.promise)
+                }
+              }
               return yield* h.store.writeJson(key, value, options)
             }),
         }
@@ -283,7 +286,9 @@ test("concurrent native selections bind both tree proofs to the actual immutable
         expect(omitted?.sha256).toBe(resource.sha256)
         if (omitted === undefined)
           throw new Error("The complete immutable directory lost the lazy resource")
-        await expect(h.run(h.store.readBytes(`objects/${omitted.sha256}`))).rejects.toMatchObject({
+        await expect(
+          h.run(h.store.readBytes(artifactFileKey(stored.snapshot_id, omitted.path))),
+        ).rejects.toMatchObject({
           code: "SNAPSHOT_MISSING",
         })
         expect(f.semanticWrites()).toEqual([])
@@ -470,7 +475,7 @@ test("a Source main file still rejects Requires changes during the final owner c
   f.bind("SKILL.md")
   f.source.last_edited_time = "2026-11-18T00:00:00.000Z"
   await withRealEvidence(f, async (h) => {
-    await h.run(h.store.writeBytes(`objects/${currentDigest(bytes)}`, bytes))
+    await h.run(h.store.writeBytes(acquisitionObjectKey(currentDigest(bytes)), bytes))
     let rootReads = 0
     f.alterResponses((call, response) => {
       if (call.path !== `v1/pages/${f.main.id}` || ++rootReads !== 2) return response
@@ -479,7 +484,7 @@ test("a Source main file still rejects Requires changes during the final owner c
       return structuredClone(f.main)
     })
     await expect(h.open()).rejects.toMatchObject({ code: "CURRENT_TREE_CHANGED" })
-    expect(await h.run(h.store.listKeys("snapshots"))).toHaveLength(0)
+    expect(await h.run(h.store.listKeys("packages"))).toHaveLength(0)
     expect(f.requests).toHaveLength(0)
   })
 })
@@ -576,7 +581,7 @@ test("production storage cannot publish a candidate when the transport supplied 
     f,
     async (h) => {
       await expect(h.open()).rejects.toMatchObject({ code: "CACHE_INVALIDATED" })
-      expect(await h.run(h.store.listKeys("snapshots"))).toHaveLength(0)
+      expect(await h.run(h.store.listKeys("packages"))).toHaveLength(0)
     },
     false,
   )
@@ -618,8 +623,9 @@ test("a later complete Files query cannot be grafted onto an already prepared na
       code: "CACHE_INVALIDATED",
     })
     expect(
-      property(await h.run(h.store.readJson(`snapshots/${first.snapshot_id}.json`, Schema.Unknown)))
-        .snapshot_id,
+      property(
+        await h.run(h.store.readJson(artifactManifestKey(first.snapshot_id), Schema.Unknown)),
+      ).snapshot_id,
     ).toBe(first.snapshot_id)
   })
 })
@@ -634,7 +640,7 @@ test("a previous current-state database upgrades additively and revalidates old 
         const first = await h.open()
         const entry = first.files.find((file) => file.path === first.entrypoint)
         if (entry === undefined) throw new Error("Missing initial entry")
-        const bytes = await h.run(h.store.readBytes(`objects/${entry.sha256}`))
+        const bytes = await h.run(h.store.readBytes(artifactFileKey(first.snapshot_id, entry.path)))
         let replaced = 0
         for (const key of await h.run(h.store.listKeys(`cache/latest/${currentScope}`))) {
           const latest = property(await h.run(h.store.readJson(key, Schema.Unknown)))

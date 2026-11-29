@@ -53,3 +53,22 @@ export {
 } from "./builtin.ts"
 
 export { resolveLibrary } from "./shared-library.ts"
+
+export {
+  createLocalDistribution,
+  type DistributionBinding,
+  type DistributionTarget,
+  type InstalledArtifact,
+  type LocalView,
+  type LocalViewEntry,
+} from "./local-distribution.ts"
+export {
+  artifactLocal,
+  artifactManifestKey,
+  artifactFileKey,
+  type LocalArtifact,
+} from "./artifact-files.ts"
+export {
+  observeDistributionTargets,
+  type DistributionObservationOptions,
+} from "./target-observer.ts"

@@ -101,66 +101,6 @@ test("filtered metadata POST queries retain read-only failure semantics", async 
   )
 })
 
-test("prefetch refuses mutations before HTTP but accepts read-only metadata POSTs", async () => {
-  await Effect.runPromise(
-    withClockedNotion(
-      () => ({ text: JSON.stringify({ results: [] }) }),
-      ({ api, starts }) =>
-        Effect.gen(function* () {
-          const denied = yield* api
-            .request("v1/pages", { parent: {} }, { priority: "prefetch" })
-            .pipe(Effect.result)
-          expect(denied._tag === "Failure" && denied.failure.code).toBe(
-            "NOTION_PREFETCH_WRITE_FORBIDDEN",
-          )
-          expect(starts).toHaveLength(0)
-          yield* api.request(
-            "v1/data_sources/00000000-0000-4000-8000-000000000001/query",
-            {},
-            { priority: "prefetch" },
-          )
-          expect(starts).toHaveLength(1)
-        }),
-    ),
-  )
-})
-
-test("prefetch exits after one 429 or 529 and preserves the shared server cooldown", async () => {
-  for (const status of [429, 529])
-    await Effect.runPromise(
-      withClockedNotion(
-        () => ({
-          status,
-          headers: { "retry-after": "2" },
-          text: JSON.stringify({
-            object: "error",
-            status,
-            code: "rate_limited",
-            message: "Controlled service pressure",
-          }),
-        }),
-        ({ api, starts }) =>
-          Effect.gen(function* () {
-            const result = yield* api
-              .request("v1/pages/pressure", undefined, { priority: "prefetch" })
-              .pipe(Effect.result)
-            expect(result._tag === "Failure" && result.failure.details).toMatchObject({
-              deferred: true,
-              reason: "prefetch_service_pressure",
-              http_status: status,
-              retry_after_seconds: 2,
-            })
-            expect(starts).toHaveLength(1)
-            const foreground = yield* api
-              .request("v1/pages/later", undefined, { queueBudgetMs: 100 })
-              .pipe(Effect.result)
-            expect(foreground._tag === "Failure" && foreground.failure.code).toBe("RATE_LIMITED")
-            expect(starts).toHaveLength(1)
-          }),
-      ),
-    )
-})
-
 test("a structured public_api_request_blocked response is never retried", async () => {
   await Effect.runPromise(
     withClockedNotion(
@@ -1255,7 +1195,6 @@ test.each(["short", "long"] as const)(
             yield* Queue.take(started)
             const request = (budget: "short" | "long") =>
               api.request(targetPath, undefined, {
-                priority: "required",
                 queueBudgetMs: budget === "short" ? 100 : 1_000,
               })
             const first = yield* Effect.forkChild(request(firstBudget).pipe(Effect.result), {

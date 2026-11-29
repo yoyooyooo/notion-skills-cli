@@ -1,3 +1,4 @@
+import { artifactFileKey } from "../src/artifact-files.ts"
 import { parseTarget } from "../src/ref.ts"
 import { createHash } from "node:crypto"
 import { Effect } from "effect"
@@ -278,7 +279,10 @@ export async function currentSourceConsumerFixture() {
       ),
     bytes: (snapshot: Snapshot, path: string) => {
       const file = snapshot.files.find((file) => file.path === path)
-      const bytes = file === undefined ? undefined : base.objects.get(`objects/${file.sha256}`)
+      const bytes =
+        file === undefined
+          ? undefined
+          : base.objects.get(artifactFileKey(snapshot.snapshot_id, file.path))
       if (bytes === undefined) throw new Error("The selected file was not materialized.")
       return bytes
     },

@@ -1,3 +1,4 @@
+import { artifactManifestKey } from "../src/artifact-files.ts"
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { consume, decodeConsumeResult } from "../src/consumer.ts"
@@ -77,7 +78,7 @@ function observations(f: ReturnType<typeof currentSnapshotFixture>) {
 test("strict consume proof retains the effective shared freshness evidence", async () => {
   const f = await consumer(10_000)
   const input = {
-    version: 1 as const,
+    version: 2 as const,
     targets: ["skill://demo/SKILL.md?library=00000000-0000-4000-8000-000000000002"],
     purpose: "use" as const,
   }
@@ -133,7 +134,7 @@ test("a day-long Skill body policy cannot postpone independent current eligibili
   await expect(f.target(current, options)).rejects.toThrow("disabled")
   expect(f.bodyCalls()).toHaveLength(0)
   expect(f.semanticWrites()).toHaveLength(0)
-  expect(f.json.get(`snapshots/${first.snapshot_id}.json`)).toBeDefined()
+  expect(f.json.get(artifactManifestKey(first.snapshot_id))).toBeDefined()
 })
 
 test("explicit force refresh wins over the selected shared body duration", async () => {

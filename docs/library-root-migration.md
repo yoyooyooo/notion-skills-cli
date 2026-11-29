@@ -164,14 +164,14 @@ manifest. An affected document reference requires its corresponding author
 change; changing only the manifest must not rebind old short references. Inventory
 only the explicitly reviewed exports, and record the scope that was actually read.
 
-Broker Notion sources select `library: <root UUID>`. CLI commands and SDK 3 use
+Broker Notion sources select `library: <root UUID>`. CLI commands and SDK 4 use
 `--library` / `options.library`. The default is `default_library`; explicit
 selections remain independent of that default. Remove old public `--entry` and
 `--database` selectors from managed callers in the same wave.
 
 Mini's `notion-skills-upstream-sync` is a separate writer with a fixed installed
 package, private config and original task Store. Its Automation config v2 uses
-`library` and rejects v1 `entry`. Adopt the accepted SDK 3 generation, config and
+`library` and rejects v1 `entry`. Adopt the accepted SDK 4 generation, config and
 matching Automation source together while admission remains suspended. Keep the
 same Source allowlist, original Store and request scheduler. Check the host
 checkout, live catalog and newly created attempt definition separately. Do not

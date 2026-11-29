@@ -1,3 +1,4 @@
+import { artifactFileKey, artifactManifestKey } from "../src/artifact-files.ts"
 import { describe, expect, test } from "bun:test"
 import { Crypto, Deferred, Effect, Fiber, FileSystem, Path } from "effect"
 import { HttpClient } from "effect/http"
@@ -40,7 +41,8 @@ async function fixture(
   for (const [n, file] of resources.entries())
     await f.resource(n, file.path, file.bytes, modes[file.path] ?? "100644")
   const snapshot = await f.open()
-  for (const file of resources) f.objects.set("objects/" + digest(file.bytes), file.bytes)
+  for (const file of resources)
+    f.objects.set(artifactFileKey(snapshot.snapshot_id, file.path), file.bytes)
   await f.run(recordScope(scope))
   f.clearCalls()
   const jsonReads = new Map<string, number>()
@@ -73,7 +75,7 @@ async function fixture(
   const ref = (path: string) => fileRef(snapshot.record.id, path, snapshot.snapshot_id)
   const selected = ["references/bom.txt", "references/a.txt", "empty.txt", "assets/raw.bin"]
   const input = (paths = selected, budget?: ResourceReadInput["budget"]): ResourceReadInput => ({
-    version: 1,
+    version: 2,
     refs: paths.map(ref),
     ...(budget === undefined ? {} : { budget }),
   })
@@ -184,8 +186,11 @@ describe("fixed resource batch", () => {
   test("one manifest read preserves selected order and exact text/binary bytes without reading the main or unselected files", async () => {
     const f = await fixture()
     const main = f.snapshot.files.find((file) => file.path === f.snapshot.entrypoint)!
-    f.objects.set("objects/" + main.sha256, encode("deliberately corrupt unselected main"))
-    f.objects.delete("objects/" + digest(f.resources.at(-1)!.bytes))
+    f.objects.set(
+      artifactFileKey(f.snapshot.snapshot_id, main.path),
+      encode("deliberately corrupt unselected main"),
+    )
+    f.objects.delete(artifactFileKey(f.snapshot.snapshot_id, f.resources.at(-1)!.path))
     const result = ready(await f.run(readResources(f.input())))
     expect(result.files.map((file) => file.path)).toEqual([
       "references/bom.txt",
@@ -212,9 +217,11 @@ describe("fixed resource batch", () => {
       paths: result.files.map((file) => file.path),
     })
     expect(result.delivery).toEqual({ status: "not_observed" })
-    expect(f.jsonReads.get("snapshots/" + f.snapshot.snapshot_id + ".json")).toBe(1)
-    expect(f.objectReads.get("objects/" + main.sha256)).toBeUndefined()
-    expect(f.objectReads.get("objects/" + digest(f.resources.at(-1)!.bytes))).toBeUndefined()
+    expect(f.jsonReads.get(artifactManifestKey(f.snapshot.snapshot_id))).toBe(1)
+    expect(f.objectReads.get(artifactFileKey(f.snapshot.snapshot_id, main.path))).toBeUndefined()
+    expect(
+      f.objectReads.get(artifactFileKey(f.snapshot.snapshot_id, f.resources.at(-1)!.path)),
+    ).toBeUndefined()
     expect([...f.objectReads.values()]).toEqual([1, 1, 1, 1])
     expect(f.calls).toHaveLength(0)
     const warm = ready(await f.run(readResources(f.input(), { offline: true })))
@@ -276,13 +283,13 @@ describe("fixed resource batch", () => {
     const f = await fixture()
     const target = fileRef(f.snapshot.record.id, "former/path.txt", f.snapshot.snapshot_id)
     f.objectReads.clear()
-    expect(await f.run(readResources({ version: 1, refs: [target] }))).toMatchObject({
+    expect(await f.run(readResources({ version: 2, refs: [target] }))).toMatchObject({
       status: "failed",
       error: { code: "FILE_NOT_FOUND" },
     })
     expect(f.objectReads.size).toBe(0)
     const exact = f.ref("references/a.txt")
-    const result = ready(await f.run(readResources({ version: 1, refs: [exact] })))
+    const result = ready(await f.run(readResources({ version: 2, refs: [exact] })))
     expect(result.files[0]).toMatchObject({
       requested_ref: exact,
       ref: exact,
@@ -294,16 +301,16 @@ describe("fixed resource batch", () => {
     const f = await fixture()
     const a = f.ref("references/a.txt")
     const cases: Array<[unknown, string]> = [
-      [{ version: 1, refs: [] }, "INVALID_ARGUMENT"],
-      [{ version: 1, refs: [a, a] }, "INVALID_ARGUMENT"],
-      [{ version: 2, refs: [a] }, "INVALID_ARGUMENT"],
-      [{ version: 1, refs: [a], surprise: true }, "INVALID_ARGUMENT"],
-      [{ version: 1, refs: [a], budget: { maxFiles: 65 } }, "INVALID_ARGUMENT"],
-      [{ version: 1, refs: [a], budget: { maxBytes: 16_777_217 } }, "INVALID_ARGUMENT"],
-      [{ version: 1, refs: [a], budget: { timeBudgetMs: 120_001 } }, "INVALID_ARGUMENT"],
-      [{ version: 1, refs: [a], budget: { maxBytes: 0 } }, "INVALID_ARGUMENT"],
+      [{ version: 2, refs: [] }, "INVALID_ARGUMENT"],
+      [{ version: 2, refs: [a, a] }, "INVALID_ARGUMENT"],
+      [{ version: 999, refs: [a] }, "INVALID_ARGUMENT"],
+      [{ version: 2, refs: [a], surprise: true }, "INVALID_ARGUMENT"],
+      [{ version: 2, refs: [a], budget: { maxFiles: 65 } }, "INVALID_ARGUMENT"],
+      [{ version: 2, refs: [a], budget: { maxBytes: 16_777_217 } }, "INVALID_ARGUMENT"],
+      [{ version: 2, refs: [a], budget: { timeBudgetMs: 120_001 } }, "INVALID_ARGUMENT"],
+      [{ version: 2, refs: [a], budget: { maxBytes: 0 } }, "INVALID_ARGUMENT"],
       [
-        { version: 1, refs: [a, f.ref("empty.txt")], budget: { maxFiles: 1 } },
+        { version: 2, refs: [a, f.ref("empty.txt")], budget: { maxFiles: 1 } },
         "RESOURCE_FILE_BUDGET",
       ],
       [
@@ -313,14 +320,14 @@ describe("fixed resource batch", () => {
       [f.input(["references/a.txt", f.snapshot.entrypoint]), "RESOURCE_MAIN_NOT_ALLOWED"],
       [
         {
-          version: 1,
+          version: 2,
           refs: [a, fileRef(f.snapshot.record.id, "empty.txt", "s_" + "a".repeat(64))],
         },
         "RESOURCE_SELECTION_CONFLICT",
       ],
       [
         {
-          version: 1,
+          version: 2,
           refs: [
             a,
             fileRef(
@@ -352,7 +359,10 @@ describe("fixed resource batch", () => {
 
   test("a corrupt selected object produces no partial ready and never substitutes current bodies", async () => {
     const f = await fixture()
-    f.objects.set("objects/" + digest(binary), new Uint8Array(binary.length))
+    f.objects.set(
+      artifactFileKey(f.snapshot.snapshot_id, "assets/raw.bin"),
+      new Uint8Array(binary.length),
+    )
     const result = await f.run(readResources(f.input()))
     expect(result).toMatchObject({ status: "failed", error: { code: "STATE_CORRUPT" } })
     expect("files" in result).toBe(false)
@@ -362,7 +372,7 @@ describe("fixed resource batch", () => {
   test("a local locator cannot impersonate a remote resource owner in a proof or cached manifest", async () => {
     const f = await fixture()
     const ref = fileRef(f.snapshot.record.id, "references/a.txt", f.snapshot.snapshot_id)
-    const input: ResourceReadInput = { version: 1, refs: [ref] }
+    const input: ResourceReadInput = { version: 2, refs: [ref] }
     const original = ready(await f.run(readResources(input)))
     const record: ContentRecord = {
       ...original.manifest.record,
@@ -380,7 +390,7 @@ describe("fixed resource batch", () => {
     f.objectReads.clear()
     const proof = await f.run(decodeResourceReadResult(forged, input).pipe(Effect.result))
     const { file_bindings: _cachedBindings, ...cached } = f.snapshot
-    f.json.set("snapshots/" + f.snapshot.snapshot_id + ".json", { ...cached, record })
+    f.json.set(artifactManifestKey(f.snapshot.snapshot_id), { ...cached, record })
     const read = await f.run(readResources(input))
     expect({ proof: proof._tag, read: read.status, objectReads: f.objectReads.size }).toEqual({
       proof: "Failure",
@@ -480,7 +490,7 @@ describe("fixed resource batch", () => {
     const controller = new AbortController()
     controller.abort()
     expect(await f.run(readResources(f.input(), { signal: controller.signal }))).toEqual({
-      version: 1,
+      version: 2,
       status: "cancelled",
       reason: "interrupted",
       effects: noConsumptionWrites(),

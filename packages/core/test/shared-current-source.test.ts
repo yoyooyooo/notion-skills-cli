@@ -599,7 +599,7 @@ describe("current Sources", () => {
     expect(blocked.requests).toEqual([])
     for (const resourceRows of [[], [manifestRecord(prepared, id(99))]]) {
       const f = fixture([list([current])], new Map([[manifestUrl, original]]), resourceRows)
-      f.objects.set(`objects/${prepared.content.sha256}`, original)
+      f.objects.set(`acquisition/blobs/${prepared.content.sha256}`, original)
       const error = await f.run(
         Effect.flip(
           resolveCurrentSharedSources(library, {

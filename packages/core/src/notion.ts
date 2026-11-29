@@ -26,7 +26,6 @@ import {
   NotionRequestSchedulerLive,
   notionEndpoint,
   notionRetryDelay,
-  type RequestPriority,
 } from "./notion-request-scheduler.ts"
 import { requestTimeoutMs } from "./request-timeout.ts"
 import { IndependentByteReadRuntime } from "./shared-immutable-read.ts"
@@ -87,9 +86,7 @@ type NotionRequestOptions = {
   readonly file?: string
   readonly partNumber?: number
   readonly content?: "body"
-  readonly priority?: RequestPriority
   readonly queueBudgetMs?: number
-  readonly rateShare?: number
   /** Records schema property ID; the transport derives identities from sent JSON only. */
   readonly entityPropertyId?: string
 }
@@ -236,13 +233,6 @@ export const NotionTransport = Layer.effect(
         const identity = credential.identity
         const mutating =
           method !== "GET" && !isCoalescibleNotionRead({ key: identity, path, method })
-        if (options?.priority === "prefetch" && mutating)
-          return yield* Effect.fail(
-            fail("NOTION_PREFETCH_WRITE_FORBIDDEN", "Prefetch cannot mutate Notion.", {
-              phase: "input_rejected",
-              reason: "prefetch_read_only",
-            }),
-          )
         // Serialization and file validation occur before admission or an HTTP attempt.
         const prepared = yield* prepareNotionRequest({
           origin,
@@ -270,7 +260,6 @@ export const NotionTransport = Layer.effect(
             // cannot inherit the first waiter's timeout or deferred outcome.
             options?.queueBudgetMs ?? NOTION_ADMISSION_BUDGET_MS,
             ...(budget === undefined ? [] : [budget.identity]),
-            ...(options?.priority === "prefetch" ? ["prefetch", options.rateShare ?? 0.1] : []),
           ]),
         )
         const operationDeadline =
@@ -283,9 +272,7 @@ export const NotionTransport = Layer.effect(
           ...identities.get(identity),
           apiOrigin: origin,
           endpoint: notionEndpoint(path, method),
-          priority: options?.priority,
           queueBudgetMs: options?.queueBudgetMs,
-          rateShare: options?.rateShare,
         })
         let retryNotBefore: bigint | undefined
         const once = Effect.scoped(
@@ -481,14 +468,6 @@ export const NotionTransport = Layer.effect(
                   }),
                 )
             }
-            if (options?.priority === "prefetch" && (limited || details.http_status === 529))
-              return yield* Effect.fail(
-                fail(error.code, error.message, {
-                  ...details,
-                  deferred: true,
-                  reason: "prefetch_service_pressure",
-                }),
-              )
             if (!retryable || attempt >= 3) return yield* Effect.fail(error)
           }
         })

@@ -1,4 +1,5 @@
 import { Clock, Context, Crypto, Effect } from "effect"
+import { importedDefaultContext } from "./default-context-veto.ts"
 import { fail, property, SkillsError } from "./model.ts"
 import { libraryId } from "./catalog.ts"
 import { withCurrentSourceWriter } from "./shared-current-source-writer.ts"
@@ -30,7 +31,10 @@ import {
   type CurrentSourceManagement,
 } from "./shared-current-source-management.ts"
 import { writePreparedCurrentSource } from "./shared-current-source-write.ts"
-import { validateCurrentSourceId } from "./shared-current-source.ts"
+import {
+  prepareCurrentSourceManagementSelection,
+  validateCurrentSourceId,
+} from "./shared-current-source.ts"
 import {
   CurrentSourceSyncBatchSchema,
   isCurrentSourceSyncBatchTerminal,
@@ -614,14 +618,71 @@ function processSource(
       previous.revision === current.revision &&
       (command.projection === "none" || previous.projection === "markdown")
     ) {
-      yield* pendingOwners(library, current)
-      return {
-        source_id: sourceId(current),
-        ...progress,
-        status: "upstream_unchanged",
-        retryable: false,
-        error: null,
-      } satisfies CurrentSourceSyncItem
+      const owners = yield* pendingOwners(library, current)
+      const selectedDefaults: { skill_id: string; source_path: string }[] = []
+      for (const [skillId, page] of owners.pages) {
+        const metadata = yield* readCurrentSkillMetadata(library, page.page_id, page.page)
+        if (
+          metadata.default_context &&
+          metadata.kind === "skill" &&
+          metadata.main.content.kind === "source" &&
+          metadata.main.content.source_id === sourceId(current)
+        ) {
+          if (metadata.main.content.revision !== current.revision)
+            return yield* Effect.fail(
+              fail(
+                "DEFAULT_CONTEXT_VETO_UNKNOWN",
+                "The exact main does not select the current Source revision. Default Context is unchanged.",
+                { skill_id: skillId },
+              ),
+            )
+          selectedDefaults.push({
+            skill_id: skillId,
+            source_path: metadata.main.content.source_path,
+          })
+        }
+      }
+      let needsDefaultVeto = false
+      if (selectedDefaults.length > 0) {
+        const source = yield* prepareCurrentSourceManagementSelection(library, {
+          source_id: sourceId(current),
+          page_id: current.page_id,
+          revision: current.revision,
+          content: current.content,
+        })
+        if (source.git_origin?.commit !== observed.observation.resolved_commit)
+          return yield* Effect.fail(
+            fail(
+              "DEFAULT_CONTEXT_VETO_UNKNOWN",
+              "The exact main Source does not match the checked commit. Default Context is unchanged.",
+            ),
+          )
+        const selected = yield* source.materialize([
+          ...new Set(selectedDefaults.map((entry) => entry.source_path)),
+        ])
+        needsDefaultVeto = yield* checked(() => {
+          let denied = false
+          for (const entry of selectedDefaults) {
+            const main = selected.files.find((file) => file.path === entry.source_path)
+            if (main === undefined)
+              throw fail(
+                "DEFAULT_CONTEXT_VETO_UNKNOWN",
+                "The exact main is absent from its selected Source. Default Context is unchanged.",
+                { skill_id: entry.skill_id },
+              )
+            if (importedDefaultContext(main.bytes, true) === false) denied = true
+          }
+          return denied
+        })
+      }
+      if (!needsDefaultVeto)
+        return {
+          source_id: sourceId(current),
+          ...progress,
+          status: "upstream_unchanged",
+          retryable: false,
+          error: null,
+        } satisfies CurrentSourceSyncItem
     }
     const prepared = yield* provider.prepare(current.declaration, {
       exactCommit: observed.observation.resolved_commit,

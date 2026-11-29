@@ -1,3 +1,4 @@
+import { acquisitionObjectKey } from "./artifact-files.ts"
 import { ByteSize, Crypto, Effect, Exit, FileSystem, Option, Path, Schema, Stream } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { markLocalContentRestriction } from "./content-restrictions.ts"
@@ -242,7 +243,7 @@ function materialize<R>(
       [...unique.values()],
       (entry) =>
         Effect.gen(function* () {
-          const key = `objects/${entry.sha256}`
+          const key = acquisitionObjectKey(entry.sha256)
           const cached = yield* store.readBytes(key).pipe(
             Effect.catchIf(
               (error) => error.code === "SNAPSHOT_MISSING",

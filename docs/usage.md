@@ -129,6 +129,26 @@ with `read`, apply with `use` and complete Requires. Failed or incomplete
 discovery, pending content and denied access remain errors; do not substitute
 the package. Keep an active task's selected identity and content.
 
+## Run local distribution
+
+Configure the complete user-level Library list and start the service from the
+retained installed package:
+
+```bash
+ntn-skills service configure LIBRARY_ROOT_UUID
+ntn-skills service start
+ntn-skills service sync --library LIBRARY_ROOT_UUID
+ntn-skills service status
+ntn-skills service results
+```
+
+The user supervisor keeps this owner independent of Pi. Configuration defaults
+to five-minute metadata observation and two simultaneous preparations. Use
+`service configure --help` for explicit limits. Local installed reads remain
+available after `service stop`; online operations require the service. `service
+run` is the foreground entry for isolated verification or an external supervisor.
+See [local distribution](local-distribution.md) for exact ownership and recovery.
+
 ## Find and read a Skill
 
 For remote title and body matching, configure the separate MCP connection and use
@@ -383,8 +403,10 @@ Content observations default to one hour and catalog observations to 60 seconds.
 Profile rules or explicit read options can change the effective age.
 New processes can reuse complete, unexpired content in the same credential scope
 and Library without HTTP. Cache reads retain the original validation time;
-they do not extend the TTL. Refresh, expired or missing content and unknown
-credential scopes still use online validation. Known exact denials remain binding.
+they do not extend the TTL. Explicit remote reads validate expired or missing content through the service.
+Pure local reads never start remote validation. Known exact denials remain binding.
+Default admission comes from the separate local V contract, without applying a
+per-Pi remote freshness policy.
 The [protocol](protocol.md#requests-and-limits) separates cache age, pagination, and HTTP limits.
 
 To retire disposable observations deliberately:

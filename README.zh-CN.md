@@ -141,7 +141,17 @@ ntn-skills ctl library skill create "$skill_dir" \
 Markdown 会成为 Notion 原生正文，非文本支持文件保留精确资源原件。
 内部字段由 CLI 填写。
 
-### 4. 发现并读取它
+### 4. 启动本地分发，再发现并读取
+
+从普通日用安装包配置用户级消费服务。它负责远端消费工作，并将 Default Skill
+完整安装到共用的真实文件 Store。下面设置的是完整 Library 列表；需要多个库时逐一列出。
+
+```sh
+ntn-skills service configure "$library_id"
+ntn-skills service start
+ntn-skills service sync --library "$library_id"
+ntn-skills service status
+```
 
 ```sh
 ntn-skills list --library "$library_id" \
@@ -233,9 +243,12 @@ Git 来源获取还要求当前 Git 支持 `--no-lazy-fetch`，
 固定选择在本地保留选中的内容，不是远端历史记录。
 `--offline` 需要所选字节已在本地。详见[读取与缓存](skills/ntn-skills/references/integration.md#current-selection-and-cache)。
 
-Skill 正文默认缓存一小时，目录默认 60 秒。同一凭据作用域和 Library 下，
-新进程可以直接复用完整且未过期的内容，无需 HTTP。读取缓存保留原始验证时间，
-不会续期。需要立即远程验证时使用 `--refresh`，也可以显式设置 `--max-age`。
+明确的远端读取保留正文一小时、目录 60 秒的缓存策略，命中不续期。
+`--refresh` 通过独立服务请求当前验证。Default Skill 由服务完整安装，
+Pi 在下一次独立输入时采用本地目录，普通原生宿主通过受管软链读取。
+服务停止后，已安装内容仍可本地消费；明确的远端请求返回
+`SERVICE_UNAVAILABLE`，启动服务后继续。配置、引用与前后台总成本见
+[本地分发合同](docs/local-distribution.md)。
 
 ## Agent 接入
 
@@ -273,8 +286,9 @@ ntn-skills skills get ntn-skills-sync
 当前任务已选内容保留到明确重新选择为止。
 
 Pi 接入见 [Broker 指南](https://github.com/yoyooyooo/pi-context-broker/blob/next/README.zh-CN.md)。
-Broker 通过配对 SDK 消费同一个库，并负责 Pi 连接配置。
-保存连接与在 Pi 会话中实际读取正文是两个步骤。
+Broker 将 CLI 持有的本地 Default 目录接入 Pi 原生 Skill registry，
+为已经接纳的请求持有完整 root/Requires 引用。非 Default 的发现和缺失资源获取
+通过同一服务明确发起。保存连接与实际 provider 投递仍分别验收。
 `next` 的 OMP/Tern 适配仍延期。
 
 ## 文档与开发

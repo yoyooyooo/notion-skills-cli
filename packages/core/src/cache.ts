@@ -1,12 +1,14 @@
+import { artifactFileKey, artifactManifestKey } from "./artifact-files.ts"
 import { libraryId } from "./library-selection.ts"
 import { CatalogObservationSchema } from "./catalog-cache.ts"
 export { CatalogObservationSchema } from "./catalog-cache.ts"
-import { Clock, Crypto, Effect, FileSystem, Path, Schema } from "effect"
+import { Clock, Crypto, Effect, Schema } from "effect"
 import { bindEntryTarget, catalog } from "./catalog.ts"
 import { identitySegment, identityFromSegment } from "./cache-address.ts"
 import { resolveCatalogReference } from "./catalog-reference.ts"
 import { CurrentEvidenceSchema, type CurrentEvidence } from "./current-evidence-model.ts"
-import { trashPath } from "./local-locks.ts"
+import { createLocalDistribution } from "./local-distribution.ts"
+import { cacheCapacity } from "./cache-retention-model.ts"
 import { CURRENT_MATERIALIZATION_VERSION } from "./materialization.ts"
 import {
   CatalogSchema,
@@ -26,10 +28,7 @@ import {
 } from "./shared-file-references.ts"
 import { canonicalSharedJson } from "./shared-records.ts"
 import { Store, configuration, publicConfiguration, sha256 } from "./store.ts"
-import {
-  retainedSnapshotIdentityInputs,
-  selectionSnapshotIdentityInput,
-} from "./snapshot-identity.ts"
+import { selectionSnapshotIdentityInput } from "./snapshot-identity.ts"
 
 export interface ReadPolicyOptions {
   readonly refresh?: boolean
@@ -222,7 +221,7 @@ export function validateSnapshotManifest(snapshot: Snapshot) {
       catch: () => fail("STATE_CORRUPT", "Snapshot Skill name is invalid."),
     })
     if (
-      !(yield* Effect.forEach(retainedSnapshotIdentityInputs(snapshot), sha256)).some(
+      !(yield* Effect.forEach([selectionSnapshotIdentityInput(snapshot)], sha256)).some(
         (hash) => snapshot.snapshot_id === `s_${hash}`,
       ) ||
       alias !== snapshot.record.alias ||
@@ -273,7 +272,7 @@ function validateSnapshotObjects(
     for (const file of snapshot.files.filter(
       (file) => paths === undefined || paths.includes(file.path),
     )) {
-      const bytes = yield* store.readBytes(`objects/${file.sha256}`)
+      const bytes = yield* store.readBytes(artifactFileKey(snapshot.snapshot_id, file.path))
       if (bytes.length !== file.bytes || (yield* sha256(bytes)) !== file.sha256)
         return yield* Effect.fail(
           fail("STATE_CORRUPT", "A snapshot object failed its content checksum.", {
@@ -416,7 +415,10 @@ function validateSharedCurrentTree(
       // Repeated or concurrent observations can share one immutable selection.
       // Its first persisted manifest owns the proof; current metadata and
       // acquisition observations retain their independently verified values.
-      const stored = yield* store.readJson(`snapshots/${snapshot.snapshot_id}.json`, SnapshotSchema)
+      const stored = yield* store.readJson(
+        artifactManifestKey(snapshot.snapshot_id),
+        SnapshotSchema,
+      )
       if (stored === undefined || !sameSnapshotSelection(snapshot, stored))
         return yield* Effect.fail(
           fail("STATE_CORRUPT", "Current cache metadata differs from its selected content."),
@@ -794,7 +796,7 @@ export function cachedRemoteObservation(
       return yield* Effect.fail(
         fail("STATE_CORRUPT", "Latest observation has no valid snapshot identity."),
       )
-    const snapshot = yield* store.readJson(`snapshots/${latest.snapshot_id}.json`, SnapshotSchema)
+    const snapshot = yield* store.readJson(artifactManifestKey(latest.snapshot_id), SnapshotSchema)
     if (!snapshot || snapshot.scope !== scope || snapshot.record.id !== page)
       return yield* Effect.fail(
         fail("STATE_CORRUPT", "Latest observation points to a missing or foreign snapshot."),
@@ -854,6 +856,50 @@ export function cachedRemoteObservation(
       shared_body_valid_until: latest.shared_body_valid_until,
       current_evidence: latest.current_evidence,
       invalidated: latest.invalidated,
+    }
+  })
+}
+
+/** Service scheduling reuses existing body deadlines and current evidence. This
+ * read creates neither a freshness timestamp nor a second cache authority. */
+export function currentArtifactFreshness(input: {
+  readonly scope: string
+  readonly artifacts: readonly { readonly id: string; readonly artifact_id: string }[]
+}) {
+  return Effect.gen(function* () {
+    const store = yield* Store
+    const now = yield* Clock.currentTimeMillis
+    const stale: string[] = []
+    let validUntil = Number.POSITIVE_INFINITY
+    for (const selected of input.artifacts) {
+      const result = yield* cachedRemoteObservation(selected.id, input.scope, {
+        access: "metadata",
+      }).pipe(Effect.result)
+      if (result._tag === "Failure" || result.success === undefined) {
+        stale.push(selected.id)
+        continue
+      }
+      const observed = result.success
+      const until = observed.shared_body_valid_until
+      const evidence = observed.current_evidence
+      if (
+        observed.snapshot.snapshot_id !== selected.artifact_id ||
+        until === undefined ||
+        until <= now ||
+        observed.invalidated ||
+        evidence === undefined ||
+        store.currentEvidence === undefined ||
+        !(yield* store.currentEvidence.matches(evidence))
+      ) {
+        stale.push(selected.id)
+        continue
+      }
+      validUntil = Math.min(validUntil, until)
+    }
+    return {
+      current: stale.length === 0,
+      stale,
+      valid_until: Number.isFinite(validUntil) ? validUntil : null,
     }
   })
 }
@@ -1207,97 +1253,25 @@ export function clearCache(
     return { operation: "cache_clear", dry_run: Boolean(options.dryRun), entries, retired }
   })
 }
-const snapshotRef = /s_[a-f0-9]{64}/g
-const objectRef = /(?:objects\/)?([a-f0-9]{64})/g
-function collectRefs(value: unknown, snapshots: Set<string>, objects: Set<string>) {
-  const text = JSON.stringify(value)
-  for (const match of text.matchAll(snapshotRef)) snapshots.add(match[0])
-  for (const match of text.matchAll(objectRef)) objects.add(match[1]!)
-}
-function property(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {}
-}
-/** Explicit unreferenced-byte collection. It never retires observations or changes freshness. */
-export function garbageCollectCache(
-  options: { dryRun?: boolean; library?: string; online?: boolean } = {},
-) {
+/** Explicit cleanup uses the same reference handoff as the service collector. */
+export function garbageCollectCache(options: { dryRun?: boolean } = {}) {
   return Effect.gen(function* () {
     const store = yield* Store
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const absent = new Set<string>()
-    if (options.online) {
-      const current = yield* catalog({ refresh: true, library: options.library })
-      if (!current.coverage.exhaustive || current.coverage.failed_sources.length)
-        return yield* Effect.fail(
-          fail("CATALOG_INCOMPLETE", "Online GC requires one complete selected catalog."),
-        )
-      for (const key of yield* store.listKeys("snapshots")) {
-        const snapshot = yield* store.readJson(key, SnapshotSchema)
-        if (
-          snapshot?.scope === current.scope &&
-          snapshot.record.locator.type === "shared_skill" &&
-          snapshot.record.locator.library_id === current.library_id &&
-          !current.records.some((record) => record.id === snapshot.record.id)
-        )
-          absent.add(snapshot.snapshot_id)
-      }
-    }
-    const protectedSnapshots = new Set<string>()
-    const referencedObjects = new Set<string>()
-    // Original dispatches and explicit graph pins outlive current catalog membership.
-    for (const key of yield* store.listKeys("operations")) {
-      const value = yield* store.readJson(key, Schema.Unknown)
-      if (value !== undefined) collectRefs(value, protectedSnapshots, referencedObjects)
-    }
-    const referencedSnapshots = new Set(protectedSnapshots)
-    for (const prefix of ["snapshots", "cache"]) {
-      for (const key of yield* store.listKeys(prefix)) {
-        const value = yield* store.readJson(key, Schema.Unknown)
-        if (
-          value !== undefined &&
-          (!absent.has(String(property(value).snapshot_id ?? "")) ||
-            protectedSnapshots.has(String(property(value).snapshot_id ?? "")))
-        )
-          collectRefs(value, referencedSnapshots, referencedObjects)
-      }
-    }
-    for (const id of absent) if (!protectedSnapshots.has(id)) referencedSnapshots.delete(id)
-    const unreachable: Array<{ snapshot_id: string; record_id: string; bytes: number }> = []
-    for (const key of yield* store.listKeys("snapshots")) {
-      const snapshot = yield* store.readJson(key, SnapshotSchema)
-      if (!snapshot || referencedSnapshots.has(snapshot.snapshot_id)) continue
-      unreachable.push({
-        snapshot_id: snapshot.snapshot_id,
-        record_id: snapshot.record.id,
-        bytes: snapshot.files.reduce((total, file) => total + file.bytes, 0),
-      })
-    }
-    const objectRoot = path.join(store.root, "objects")
-    const present = (yield* fs.exists(objectRoot))
-      ? (yield* fs.readDirectory(objectRoot)).filter((name) => /^[a-f0-9]{64}$/.test(name))
-      : []
-    const unreachableObjects = present.filter((hash) => !referencedObjects.has(hash))
-    const retained: string[] = []
-    if (!options.dryRun) {
-      for (const hash of unreachableObjects) {
-        const location = path.join(objectRoot, hash)
-        if ((yield* trashPath(location).pipe(Effect.result))._tag === "Failure")
-          retained.push(location)
-      }
-      if (!retained.length)
-        for (const entry of unreachable)
-          yield* store.writeJson(`snapshots/${entry.snapshot_id}.json`, undefined)
-    }
-    return {
-      operation: "cache_gc" as const,
-      dry_run: Boolean(options.dryRun),
-      online: Boolean(options.online),
-      unreachable_snapshots: unreachable,
-      unreachable_objects: unreachableObjects,
-      retained,
-      broker_cleanup:
-        "Broker exports require /context-broker refresh and are outside this command.",
-    }
+    const capacity = cacheCapacity((yield* configuration).cache_capacity)
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        createLocalDistribution({ root: store.root }).collect({
+          dryRun: options.dryRun,
+          max_unreferenced: 0,
+          acquisition_root: store.cacheRoot,
+          max_acquisition_bytes: capacity.max_bytes,
+          acquisition_retention_ms: capacity.retention_ms,
+        }),
+      catch: (error) =>
+        error instanceof SkillsError
+          ? error
+          : fail("STORAGE_ERROR", "Could not collect unreferenced artifacts."),
+    })
+    return { operation: "cache_gc" as const, ...result }
   })
 }
