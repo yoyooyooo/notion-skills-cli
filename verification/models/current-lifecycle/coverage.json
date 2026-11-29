@@ -30,7 +30,7 @@
     "packages/core/test/shared-current-source-sync-batch-model.test.ts": "931dde10bf83bac81bf29eade338608fa4354cdaed9ab5dd50b24d5f3cfdc6a0",
     "packages/core/test/shared-current-source-sync-batch.test.ts": "5984713ad9a03e09a89f4175756da283077668e1c94e4dd88a8b798ca3942dc9",
     "packages/core/src/sqlite-state.ts": "26a7a3e87a6ac22217e4c635ea439b43f3e9d01b09fe1bf9206acf0a2029c4fb",
-    "packages/core/test/shared-sqlite.node.test.ts": "d40dd061677fe3aebe87d484d963949cb3fc75054c6b9bcfa5627c0a34551391",
+    "packages/core/test/shared-sqlite.node.test.ts": "09883b886e661a2f8569a09557c541c337d18724e14753389b55a72dd739010a",
     "packages/core/src/shared-native-plain-text.ts": "a3d6b8e9ce7f08b513b92c762b5e688ca25f847562f33f00b106b4cd5ba4861a",
     "packages/core/test/shared-native-plain-text.test.ts": "d39a975c685abe59bff4b51c7c016b9975f2fdff27a0cc62ec4f42df8d063da4",
     "packages/core/test/shared-current-skill.test.ts": "6b0bd174bd89a763046098b46cb2f1665866e4530b5d007d7f0d8bcc2db27d39",
@@ -140,7 +140,7 @@
     "scripts/formal_mutation_result.py": "188d345146765189591c7d1bd7e8265a244b294d606dda61214a5bdf222e8c85",
     "scripts/formal-runner-contract.test.mjs": "72922664700313ffa1693d88b130e2e86c56763bf2b5bb090c06819cb22149c0",
     "packages/cli/test/consumer-service-client.node.test.ts": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2",
-    "packages/core/test/cache-retention.node.test.ts": "899aaed0a5fc5173251acd2022afbac3411e057dd135acdee1c7345387bc0287"
+    "packages/core/test/cache-retention.node.test.ts": "d6424e73f13fbfd3287964fcc6d459ff90c1df68ca61b8952d96d5457d36437f"
   },
   "models": {
     "CurrentLifecycle": {
@@ -3312,5 +3312,20 @@
     ],
     "scope": "Independent audit repairs keep fixed same-owner relative references local, expose projection conflicts and filesystem failures without invalidating valid V, remove v1 candidate readers, and bind the sole v2 cache address to actual retention and capacity accounting. SDK4/consume2 remain the only consumption contracts. The actual service speaks only IPC2 NDJSON; authorization presentation crosses the socket while core retains callback and grant ownership. Real services replace implicit SDK owners in the existing candidate and installed-manager fixtures. Notion REST totals explicitly exclude unmetered OAuth/MCP HTTP. These are concrete implementation obligations; the existing finite state variables, configurations, rule inventories and production guards are unchanged. The Linux Vitest classifier recognizes the observed framework Assertion and _Assertion stacks without accepting an arbitrary failure. The immutable-runtime guard fixture closes the actual private operation Scope; cancelling an IPC wait no longer misidentifies that ownership boundary.",
     "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
+  },
+  "ah1370_current_cache_ci_review": {
+    "changed_files": [
+      {
+        "path": "packages/core/test/cache-retention.node.test.ts",
+        "before": "899aaed0a5fc5173251acd2022afbac3411e057dd135acdee1c7345387bc0287",
+        "after": "d6424e73f13fbfd3287964fcc6d459ff90c1df68ca61b8952d96d5457d36437f"
+      },
+      {
+        "path": "packages/core/test/shared-sqlite.node.test.ts",
+        "before": "d40dd061677fe3aebe87d484d963949cb3fc75054c6b9bcfa5627c0a34551391",
+        "after": "09883b886e661a2f8569a09557c541c337d18724e14753389b55a72dd739010a"
+      }
+    ],
+    "scope": "Two real SQLite restart tests now use only the canonical v2 candidate address and payload. They preserve scope-conflict rejection, cross-process persistence, frozen management intent and retirement independence. The capacity regression checks real system Trash on macOS; on platforms without that capability it requires RETENTION_UNAVAILABLE and unchanged original bytes. Both branches require the exact candidate preview, preserved pending intent and refusal of a new address at zero capacity. No production code, finite model, rule or mutation expectation changes. Passing controlled replay and final CI remain separate receipts."
   }
 }

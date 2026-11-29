@@ -7,6 +7,10 @@ import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { trashPath } from "../src/local-locks.ts"
+import {
+  SOURCE_MEMBER_CACHE_VERSION,
+  sourceMemberCacheKey,
+} from "../src/shared-source-materialization-state.ts"
 
 const core = new URL("../src/", import.meta.url).pathname
 const scope = "a".repeat(64)
@@ -857,7 +861,7 @@ test("local-content restriction schema and persisted corruption fail closed with
 
 test("Source candidate metadata survives another process, updates, and cannot cross credential scopes", async () => {
   await isolated(async (root) => {
-    const key = `cache/source-members/${scope}/${currentLibrary.library_id}.json`
+    const key = sourceMemberCacheKey(scope, currentLibrary.library_id)
     const candidate = {
       type: "source_member",
       library_id: currentLibrary.library_id,
@@ -873,7 +877,7 @@ test("Source candidate metadata survives another process, updates, and cannot cr
       readiness: "materializable",
     }
     const first = {
-      version: 1,
+      version: SOURCE_MEMBER_CACHE_VERSION,
       library_id: currentLibrary.library_id,
       scope,
       candidates: [candidate],
@@ -914,7 +918,7 @@ test("Source candidate metadata survives another process, updates, and cannot cr
 test("unfinished materialization input survives restart and cache retirement until explicit completion", async () => {
   await isolated(async (root) => {
     const pending = `operations/current-source-materialization/${currentLibrary.library_id}/${"d".repeat(64)}.json`
-    const cached = `cache/source-members/${scope}/${currentLibrary.library_id}.json`
+    const cached = sourceMemberCacheKey(scope, currentLibrary.library_id)
     const frozen = {
       version: 1,
       request: { request_id: "same-explicit-input", library: currentLibrary.library_id },
@@ -922,7 +926,7 @@ test("unfinished materialization input survives restart and cache retirement unt
     }
     const initialized = await child(
       root,
-      `yield* state.write(${JSON.stringify(pending)},${JSON.stringify(frozen)});yield* state.write(${JSON.stringify(cached)},${JSON.stringify({ version: 1, library_id: currentLibrary.library_id, scope, candidates: [] })})`,
+      `yield* state.write(${JSON.stringify(pending)},${JSON.stringify(frozen)});yield* state.write(${JSON.stringify(cached)},${JSON.stringify({ version: SOURCE_MEMBER_CACHE_VERSION, library_id: currentLibrary.library_id, scope, candidates: [] })})`,
     )
     expect(initialized.exit, initialized.stderr).toBe(0)
     const restarted = await child(
