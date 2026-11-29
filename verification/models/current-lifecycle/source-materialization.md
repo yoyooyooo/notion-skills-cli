@@ -19,27 +19,30 @@ ReadAndFreeze 是 admission 之后的完整观察，PublishPlan 是 Source apply
 ## SourceMemberAdmission
 
 三个成员分别表示未转换的 plain、需要转换的 patched 和已有可消费记录 ready。
-legacy/current 两个正初态分别从旧候选槽与当前 v2 槽开始；六个反例移除成员分类、
-旧候选隔离、地址分代、manager 独立拒绝、ready 保持或 blocked 零派发。
+cold/current 两个正初态从没有已接纳元数据或现役 v2 候选开始。六个反例分别移除
+成员分类、协议校验、精确地址校验、manager 独立拒绝、ready 保持或 blocked 零派发。
 每个配置检查同一完整规则清单，view 保留所有违例组合。
 
 | 规则 | 实现对应 |
 | --- | --- |
-| CurrentCandidatesRequireV2 | 新快照不采用旧 v1 materializable 声明，fresh 发现后才复用 v2 |
+| CurrentCandidatesRequireV2 | 唯一现役 schema 拒绝非 v2 payload，错误版本不能提供可操作候选 |
 | UnsupportedIsBlocked | 已声明 patch 或已知非普通 Git 表示的待物化成员明确 blocked |
-| ReadyRemainsReadable | 已 ready 精确物理记录不因新写能力或 acquisition 限制降级 |
-| OldCacheSlotPreserved | 新实现使用 `.v2.json`，保留旧地址与格式 |
+| ReadyRemainsReadable | 已 ready 精确物理记录保留其原有读取资格 |
+| CurrentCacheHasExactAddress | 已发布 v2 候选的 key、Library、scope 必须精确对应 |
 | BlockedCandidateDoesNotDispatch | consumer 选择 blocked 候选不调用 manager |
-| WriterRechecksTransformation | 即使绕过候选直接提交，manager 仍独立拒绝转换字节 |
-| AdmissionEventuallyExplained | 在完整元信息已经返回的有限流程中，成员最终得到解释 |
+| WriterRechecksTransformation | 绕过候选直接提交时，manager 独立拒绝转换字节 |
+| AdmissionEventuallyExplained | 在完整元信息与管理动作返回的有限流程中，成员最终得到解释 |
 
-`oldSlot` 的整数只抽象旧地址/格式保持，不证明原 payload 全部字节或整个 Store 不变。
-真实 SQLite 回放核 version/address/scope 严格匹配、旧槽字节不变与 fresh v2 可读；
-实际旧 SDK 与新 SDK 对同一 Store 的 catalog/snapshot/consume 兼容另留包身份和原件。
-模型假设元信息、物理 ready 与成员身份已经可信，弱公平不保证 provider 获取能够终止。
-exact stable ID 快路径没有获取完整树时，未知表示仍由 manager 完整验证；该未知分支没有
-被模型中的已分类 patched/plain 替代。真实 Git 模式、文件内容、前台授权和 Pi wire
-属于实现和配对 integration 回放，不从此有限模型推导。
+模型只保留一个当前候选槽。cold 没有可操作元数据；随后明确请求的完整观察才建立候选。
+协议反例抽象删去 schema 守卫后误收不可信版本，地址反例抽象删去 key/scope/Library
+守卫后发布外域记录。两项实际 mutation 分别移除现役 Literal 和精确地址谓词，
+通过真实 SQLite/SDK 的现有拒绝回归捕获；不保留旧 reader、旧地址或两代消费兼容性。
+整数与地址标识不证明 parser、payload 全部字节、持久化或任意进程交错。
+
+模型假设成员身份与物理 ready 状态可信，明确元信息观察和管理步骤会返回；弱公平
+不保证 provider 获取终止，也不把未知 cache 变成一次隐式远端请求。exact stable ID
+快路径没有获取完整树时，未知表示仍由 manager 完整验证。真实 Git 模式、文件内容、
+前台授权、Pi wire 与 provider 输入沿实现和配对 integration 回放核对。
 
 ## SourceWriterSettlement
 

@@ -7,7 +7,7 @@ LibraryLifecycle 检查独立根页面的初始化、真实物理归属与原操
 四者不恢复旧 ACK、永久 pin 或历史管理模型。
 智能缓存另沿 [证据与准入合同](smart-cache.md) 检查观察、闭包、固定选择、请求进展及信息能力边界。
 SourceMaterialization 与 SourceWriterSettlement 沿 [增量物化与原未知写](source-materialization.md) 检查共同 manager admission、声明保留、revision 绑定、惰性 sibling、唯一原写见证及全部 child 终结前的父准入。
-SourceMemberAdmission 另核 member 写能力、blocked 零派发、ready 保持与新旧候选槽分代。
+SourceMemberAdmission 另核 member 写能力、blocked 零派发、ready 保持，以及唯一 v2 候选的协议和精确地址校验。
 源码行为由实际 reader/operation 测试回放；模型与生产 guard mutation 各有独立结果。
 
 ## 运行
