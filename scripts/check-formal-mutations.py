@@ -113,7 +113,7 @@ request_cases = [
     ("immutable-runtime-scope", current_resource,
      [("import { Clock, Effect, FileSystem, Option, Schema, Stream }", "import { Clock, Crypto, Effect, FileSystem, Option, Schema, Stream }"),
       ("detached.run(read),", "read.pipe(Effect.provideService(Notion, api), Effect.provideService(Crypto.Crypto, yield* Crypto.Crypto), Effect.provideService(HttpClient.HttpClient, yield* HttpClient.HttpClient)),")],
-     sdk_test, "two public SDK runtimes", "SurvivingWaiterKeepsProducer"),
+     sdk_test, "two service operation runtimes", "SurvivingWaiterKeepsProducer"),
     ("immutable-admission-capacity", immutable,
      [("active >= limits.entries ||", "false ||"),
       ("admittedBytes + bytes > limits.bytes", "false")],

@@ -41,6 +41,8 @@ runner 先核对受保护源文件、工具字节和独立规则清单，再执�
 
 当前资源由 `readCurrentSharedResourceBytes` 提供独立的在途字节共享。每个调用者先验证当前 owner 与 File descriptor，再将物理 Store 根、detached 凭据 / origin / API 版本 / timeout / scheduler 身份、library、当前 owner / content 和读取 policy 组成完整 key。producer 通过 `detached.run(read)` 持有自己的只读 transport Scope，调用者各自负责资格判定和本地发布。
 
+SDK4 取消仅结束 IPC 调用者等待，不关闭服务已经接纳的操作。`immutable-runtime-scope` 因而通过真实私有 `service-operations.readResources` 运行两个独立操作 Scope：公共入口准备完固定选取后关闭 fixture daemon，显式结束 creator 操作，仍要求 survivor 在 creator SQLite/scheduler Scope 关闭后发起下一分页并取得完整字节。0 ms 与 1200 ms 资格交错都必须检出被移除的 detached 守卫；这不提供 SDK 直接远端路径。其他 SDK 病例继续证明前台取消后服务工作有界完成。
+
 标准 CLI / SDK runtime 显式启用独立读取。没有 detached context 的自定义 transport，以及带 `RequestBudget` 的调用，都绕过跨 runtime 共享。registry 只保留在途条目，限制为 64 条 / 16 MiB 声明字节；完成结果不缓存。最后 waiter 离开后 entry 不再接受新加入者，已启动 producer 的容量要到 finalizer 完成才释放。
 
 模型的 `admitted` 用单位权重容量 1 / 2 表达这项归属。实际 entry 与字节限制由实现测试检查。容量满时调用者独立读取，所以 `SharedAdmissionBounded` 不是全进程 HTTP 并发上限。同机跨进程的 scheduler SQLite 准入、队列和 cooldown 由实际 Node 测试覆盖，模型只把 SQL claim 抽象为原子决定。
@@ -59,7 +61,7 @@ runner 先核对受保护源文件、工具字节和独立规则清单，再执�
 | `ServiceIsolated` / `SharedProducer.service.cfg` | factory 内独立 `Cache.make` | 不同 service 只创建一个 producer |
 | `SettledResultNotReused` / `SharedProducer.cache.cfg` | `timeToLive: 0` | 后续读取复用已完成结果 |
 | `ReplacementSurvivesOldCleanup` / `SharedProducer.cleanup.cfg` | Effect `Cache.removeEntry` 的 `current.value === entry` | 旧 finalizer 删除替代 entry |
-| `SurvivingWaiterKeepsProducer` / `SharedProducer.runtime.cfg` | `shared-current-resource.ts` 的 `detached.run(read)` | creator 关闭后继续完整分页，绑回 creator 的 producer 因其 scheduler 或 SQLite connection 已关闭而使 survivor 读取失败 |
+| `SurvivingWaiterKeepsProducer` / `SharedProducer.runtime.cfg` | `shared-current-resource.ts` 的 `detached.run(read)` | 真实 service-operation creator Scope 关闭后继续完整分页，绑回 creator 的 producer 因其 scheduler 或 SQLite connection 已关闭而使 survivor 读取失败 |
 | `SharedAdmissionBounded` / `SharedProducer.capacity.cfg` | immutable coalescer 的 entry / byte admission | 超额读取错误进入共享 registry |
 | `SharedAdmissionBounded` / `SharedProducer.cleanup-capacity.cfg` | 已启动 producer 等自己的 finalizer 才 finish | 慢清理尚未完成就释放容量并共享替代读取 |
 | `CooldownBeforeAdmission` / `RequestAdmission.cooldown.cfg` | scheduler 的 `!decision.admitted` | cooldown 结束前派发真实 attempt |

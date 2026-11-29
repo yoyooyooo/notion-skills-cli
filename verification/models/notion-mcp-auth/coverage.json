@@ -10,7 +10,13 @@
     "packages/core/src/notion-mcp-credential-store.ts": "977d5e735fd281e4ceb4b94e7258c23e4d83bfca2dd3f71d52e24e0a4f0471bf",
     "packages/core/test/notion-mcp-auth.node.test.ts": "a903c072b25c82ff4b11d3c29bb689c9495ca9d2020da13134822ff777751dfc",
     "packages/core/test/notion-mcp-credential-store.node.test.ts": "0b08a58f2a36f32bfc26804a53378947266dbdf29e3e29b7a9c7aff888eab5a3",
-    "packages/core/src/local-locks.ts": "bcddcc5864cf7aa99c30094bdb5082bc571e936c2fc524628aa724358c3836be"
+    "packages/core/src/local-locks.ts": "bcddcc5864cf7aa99c30094bdb5082bc571e936c2fc524628aa724358c3836be",
+    "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
+    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+    "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
+    "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
+    "packages/cli/test/consumer-service-client.node.test.ts": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2",
+    "packages/core/test/sdk-mcp-search.node.test.ts": "f7246d89039f6a0111a8a0b90fd038dae81337e584e7e1cecffe31fe7236b3e0"
   },
   "models": {
     "AuthAcquisition": {
@@ -703,6 +709,19 @@
     {
       "kind": "host_owned_inputs",
       "scope": "AuthAcquisition Enabled and sessionEpoch are abstract host admission/ticket facts. Broker tests and installed Pi acceptance establish them; these CLI source hashes do not claim a cross-repository refinement proof."
+    },
+    {
+      "kind": "implementation_regression_not_modeled",
+      "name": "ah1370_audit_service_boundary",
+      "files": [
+        "packages/cli/src/consumer-service-client.ts",
+        "packages/cli/src/consumer-service.ts",
+        "packages/cli/src/service-operations.ts",
+        "packages/cli/src/sdk.ts",
+        "packages/cli/test/consumer-service-client.node.test.ts",
+        "packages/core/test/sdk-mcp-search.node.test.ts"
+      ],
+      "scope": "Reviewed the SDK4 remote call through IPC2 consumerServiceRequest, daemon handle/remoteOperation and private contentSearch to the unchanged core waitForFlight/authorize owner. The client presents authorization-open events and retires UI on close or terminal; callback bytes and credentials never cross the socket. Each foreground deadline or disconnect closes only its own core waiter. Last-waiter loss, late callback, service stop, a failed first presentation with a surviving second waiter, and independent Default production are exercised with actual daemon and loopback OAuth HTTP. Stream parsing rejects old JSON, wrong owner/version, duplicate terminals, invalid UTF-8 and extra frames. AuthAcquisition and RefreshRotation finite domains, transitions, complete rules, configurations and core guard mutations are unchanged. IPC framing/UI/process behavior is not promoted to a finite-model property."
     }
   ],
   "maintenance": {
@@ -712,5 +731,43 @@
     "lock": "verification/models/notion-mcp-auth/tool-lock.json",
     "routing": "Changes to MCP credential policy, callback/presentation ownership, local grant storage, refresh uncertainty or their tests run both models' full 31 cases, the concrete Node regressions and corresponding real guard mutations. Ordinary REST request-engine/current-lifecycle suites retain their separate ownership.",
     "model_semantics": "Keep positive, intentional defect and reachability witness cases distinct. Preserve independent expected_rules/expected_broken, current-time guards, separate refresh clocks, retained markers and NoDeadlock. Review actual guards before changing precise source hashes. Never infer implementation or live success from a design-model PASS."
+  },
+  "ah1370_post_audit_review": {
+    "reviewed_from": "fe70c9f869d5bf44e1a1d128b6aaf319eabdd7b4",
+    "product_checkpoint": "3fa22bc04ac55fcb65882363aaa95ffda5260f1e",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service-client.ts",
+        "before": null,
+        "after": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1"
+      },
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": null,
+        "after": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77"
+      },
+      {
+        "path": "packages/cli/src/service-operations.ts",
+        "before": null,
+        "after": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18"
+      },
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": null,
+        "after": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6"
+      },
+      {
+        "path": "packages/cli/test/consumer-service-client.node.test.ts",
+        "before": null,
+        "after": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2"
+      },
+      {
+        "path": "packages/core/test/sdk-mcp-search.node.test.ts",
+        "before": null,
+        "after": "f7246d89039f6a0111a8a0b90fd038dae81337e584e7e1cecffe31fe7236b3e0"
+      }
+    ],
+    "scope": "Reviewed the SDK4 remote call through IPC2 consumerServiceRequest, daemon handle/remoteOperation and private contentSearch to the unchanged core waitForFlight/authorize owner. The client presents authorization-open events and retires UI on close or terminal; callback bytes and credentials never cross the socket. Each foreground deadline or disconnect closes only its own core waiter. Last-waiter loss, late callback, service stop, a failed first presentation with a surviving second waiter, and independent Default production are exercised with actual daemon and loopback OAuth HTTP. Stream parsing rejects old JSON, wrong owner/version, duplicate terminals, invalid UTF-8 and extra frames. AuthAcquisition and RefreshRotation finite domains, transitions, complete rules, configurations and core guard mutations are unchanged. IPC framing/UI/process behavior is not promoted to a finite-model property.",
+    "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
   }
 }

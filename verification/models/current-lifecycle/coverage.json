@@ -15,7 +15,7 @@
     "packages/core/src/snapshot.ts": "253448e98257e9c74e40c2b6523e373ed16e9b0f3d94b154fecda0f504d9fff2",
     "packages/core/test/cache.test.ts": "60ed0e16c227dc1af367baa7c755a60bdde724995aaddc36587876b970e80b6a",
     "packages/core/test/resource-read.test.ts": "14f86d16a3677dc72e4ac985462d19647162ce7dfe181c7a84ae6ebec7df3384",
-    "packages/core/test/sdk-immutable-read.node.test.ts": "7edac7fd813cfaba4529fc83b46ca8436cce20cba2ea795dbc888bca65d5c25c",
+    "packages/core/test/sdk-immutable-read.node.test.ts": "1299fc1040200740bfe86723fe1492b33ac44811d0b343a7bcf5a5a8bee87fd2",
     "packages/core/src/shared-current-projection-restore.ts": "c6a4059593749afd5f52b335e5139920650c9be5213eaf8ddd5e162c22783831",
     "packages/core/src/shared-skill-targets.ts": "b73e7ee9c84293f44013fd17ecfc2e9dab18e7af2ffbaa26489a5818ff738dea",
     "packages/core/test/bounded-graph-metadata.test.ts": "09736d014a10f23e92df760f153da501bd4ebd099a592650494319161d61f470",
@@ -29,7 +29,7 @@
     "packages/core/src/shared-current-source-sync-batch-helper.ts": "8f322b138db56dc2c94a24df73b9d9160b6cd2964203c92808aa54f2e0fcd100",
     "packages/core/test/shared-current-source-sync-batch-model.test.ts": "931dde10bf83bac81bf29eade338608fa4354cdaed9ab5dd50b24d5f3cfdc6a0",
     "packages/core/test/shared-current-source-sync-batch.test.ts": "5984713ad9a03e09a89f4175756da283077668e1c94e4dd88a8b798ca3942dc9",
-    "packages/core/src/sqlite-state.ts": "5ec689e2a056ddff216eb36c1e994703a3e49d9ff1b9c16b6186c7ca9edab6e5",
+    "packages/core/src/sqlite-state.ts": "26a7a3e87a6ac22217e4c635ea439b43f3e9d01b09fe1bf9206acf0a2029c4fb",
     "packages/core/test/shared-sqlite.node.test.ts": "d40dd061677fe3aebe87d484d963949cb3fc75054c6b9bcfa5627c0a34551391",
     "packages/core/src/shared-native-plain-text.ts": "a3d6b8e9ce7f08b513b92c762b5e688ca25f847562f33f00b106b4cd5ba4861a",
     "packages/core/test/shared-native-plain-text.test.ts": "d39a975c685abe59bff4b51c7c016b9975f2fdff27a0cc62ec4f42df8d063da4",
@@ -57,7 +57,7 @@
     "packages/core/test/shared-native-markdown.test.ts": "f08676979392f7fabe82ff79921c5b0f186e11cb8661bada66fcd85421978d6a",
     "packages/core/src/catalog-cache.ts": "29c6a14db80b351925818f98364b99b998b41e3d67640e85edeb9a4b32ec8147",
     "packages/core/src/candidate-snapshot.ts": "05da8d072984870a8fe76994bcbd9e159929f18e27902d9fb8f39c59c26de285",
-    "packages/core/test/candidate-snapshot.node.test.ts": "22dee4fb9bb6a4f3a4eccf2d562e4fcbf05aaa59d14c16da4cc4c1b9d8d44c74",
+    "packages/core/test/candidate-snapshot.node.test.ts": "fd28416d2a0598ca9c38d443287d8a8b14b6fbabb005f296a859f127314aa7fc",
     "packages/core/src/catalog-consumption.ts": "5b2848ada8b48e9daa160086f780c9f1e02b5d8f1ef5eb179a57de21ed6ed6ac",
     "packages/core/test/shared-views.test.ts": "abcaac9db047b0087a0e1f0eac0a777a7d7faec978875d032e00092af3638e36",
     "packages/core/test/config.node.test.ts": "b0c47c5345dc00a57950a5766b09e342634dded0f7b70040300e44cd0ab82c1d",
@@ -72,7 +72,7 @@
     "packages/core/src/notion.ts": "43c733b4a70bef52db289a26537d26573c9b2dd5769cd337235ffacc4f1343cd",
     "packages/core/src/catalog.ts": "584e50752a44709602fec7c99c423c387ce52db82bd66d321cf17fea4d74667f",
     "packages/cli/src/runtime.ts": "6d6f3c48b60c5c6869392f57c41c5b8d06752de681fe454a0eca090b0da0bb1f",
-    "packages/core/src/cache-retention-model.ts": "cb2461adb63ad454321bb4eb6504c243b3855f3eea9e68e6c4b8730eb72f2662",
+    "packages/core/src/cache-retention-model.ts": "76931b2e649b7683591c280cf2f6e67d0c205078424ec3f54d2987aadf17966a",
     "packages/core/test/current-evidence.node.test.ts": "21f4132d8028241935c13f3e36e849d8f8253726d2bbf4107efec3c6cf07255c",
     "packages/core/test/shared-current-evidence.node.test.ts": "ff5ebab9bc380be6dd69c7d878a3a877cd8909f887196d9ceab42e8244d1989d",
     "packages/core/test/shared-source-ref-cache.node.test.ts": "8bb3347d9231ae01d75359eafcddb08ce007a3bf8ca840083d77bf41ee64de94",
@@ -96,7 +96,7 @@
     "packages/core/test/shared-current-source-write.test.ts": "b2c49add83bbd7b00b023bbcb621a8e6a56628a0d8aaf0a5a11b312ae51cb8e6",
     "packages/core/src/shared-current-source-legacy-registration.ts": "18a8611e7c8c87a618ccee701035ce1be4653c9430378c93940ff6df03d19eee",
     "packages/core/src/shared-current-source-action.ts": "a0067e9684992b1ddc8e7ae73e31dd39b24d420ec900f1c64d2265591ac00af5",
-    "packages/core/src/shared-source-materialization-state.ts": "ce3bcf5bafbe63c9e55c6c591e83e091801df2f6529c540339d61d4a397d454a",
+    "packages/core/src/shared-source-materialization-state.ts": "4e107aa20aad75662020bb2dc10d2e02cf91761a87aa605f2c51ff33014afa91",
     "packages/core/src/shared-source-materialization-model.ts": "30fbd5b9953465a4ef0f0c8dc2988092035f646a49246f6939edfbc0cfcceb7a",
     "packages/core/src/shared-source-member-discovery.ts": "0ea680924b3f5e0496c73768c2b2cdbcb940c4aa70c3f9db0ed3e75211004f77",
     "packages/core/test/shared-source-materialization-legacy-registration.test.ts": "16366199dd23b3f227e8aabfa4bd8a9e11e3c3237a4f385532444b021ace33c7",
@@ -104,7 +104,7 @@
     "packages/core/test/sdk-source-fixture.node.test.ts": "4a05f8d7c91c77e16f96aee88ce8f6d05b080f634f13c3f94c669660a2d544c0",
     "scripts/sdk-source-fixture.mjs": "08a2154d931523ea9cbbfd9d2f2a500134aac70ea56b37a66ce1f196812cccaf",
     "scripts/sdk-fixture.ts": "a0fb7ec3dd9c49ba02514f2f83e92957b1a13f098f9cd2985974fbbf020dd9d6",
-    "packages/core/test/shared-source-manager-dispatch.node.test.ts": "9a2bb66fb6c7e1ff836fd69688137fd9057b2d2350e8113ecca6d9d0d73de78c",
+    "packages/core/test/shared-source-manager-dispatch.node.test.ts": "8eb4d3afe0581baab31b478f736fe26699241e3755a6071ed10a15b69dba98fb",
     "packages/cli/test/current-projection.test.ts": "741b724d440cd0c779908a1d7938f6cc93a8b921413c1a62a5f72eb1cd9e1c27",
     "packages/core/test/shared-current-relations.test.ts": "724f790712e434644537e266cdbb05bb016397cae736e4e3127e5617c419f44b",
     "packages/core/test/shared-current-skill-patch.test.ts": "ad0ef5de26faa39dedc8ba2dc110a579e925f71c2e57ddb583cdd480c17b58dc",
@@ -121,7 +121,7 @@
     "packages/core/test/shared-source-registration-compat.test.ts": "e83c9872f9ab4425ce7c1ee33295296ff98b12202511ea97bb3faed8d922d442",
     "packages/core/src/upstream-source.ts": "35a68d3a05aa5d92e92bfada7b82dfcf13f4b058e875e1d5e13690748651f387",
     "packages/core/src/portable.ts": "6691c58eb2a55f108bcc907cff640ca7587afaa429aec55c86c0b7d124f22b49",
-    "packages/cli/src/sdk.ts": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c",
+    "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
     "packages/core/test/shared-source-directory.test.ts": "4b3d600ed4d25112f63d6647a5d0323f74b07b9b5cfedce4437b3124ce385c23",
     "packages/core/test/source-git-runtime.test.ts": "2687b96d0bfba82ed3f5f454454ae50d84e5aad90f4fe694c2b1a136a8f02165",
     "packages/core/src/local-distribution.ts": "18bba0dc0715c48f13e3b5eee5e4378aff96ffb543db31892a31af54bc0cd52b",
@@ -130,15 +130,17 @@
     "packages/core/src/default-context-veto.ts": "dd46de884a30c1219e2cc7b0c56b6318400d95ba0a90548be5bc72224220033a",
     "packages/core/test/local-distribution.node.test.ts": "7100f909100caea4f5b0fbf01299e1ea4ee2e1c6f93c3fb7a0a3caff73815c30",
     "packages/core/test/target-observer.test.ts": "ef88ff7d70d2d6c02e22ed322cc45eef765db290beb139a32321fcd5a1756b82",
-    "packages/cli/src/consumer-service.ts": "0da85595eec44eb743505d6db5e27fe9441b87925444c9113bb7bd677d369ca5",
-    "packages/cli/src/consumer-service-client.ts": "13c4308f4afabc959c3fce5fd0270cbcea950cde7bd6b53264847a24d40f4d24",
+    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+    "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
     "packages/cli/src/consumer-service-paths.ts": "2564039a373f5a329c926f6e630d42031833f54bb7ce00d7ca2fa589468cb2fd",
     "packages/cli/src/consumer-handoff.ts": "2c2e819844902443cadbe249646b36b71efe61b900f9a82f835afece39b39701",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
-    "packages/cli/test/consumer-service.node.test.ts": "b26fd643451db0152fb4c20362bb6b7d8c8ef647b73bb6f1fbe875ece2bda084",
-    "scripts/formal_mutation_result.py": "6eddb3799a61873a459301b21bef1b3516d30cbbd936f2f562edb7251aebd3d3",
-    "scripts/formal-runner-contract.test.mjs": "aaabb9e87b39a043b41ef51207f66d838b00327bbaf4b136989969a28da3ead8"
+    "packages/cli/test/consumer-service.node.test.ts": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40",
+    "scripts/formal_mutation_result.py": "188d345146765189591c7d1bd7e8265a244b294d606dda61214a5bdf222e8c85",
+    "scripts/formal-runner-contract.test.mjs": "72922664700313ffa1693d88b130e2e86c56763bf2b5bb090c06819cb22149c0",
+    "packages/cli/test/consumer-service-client.node.test.ts": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2",
+    "packages/core/test/cache-retention.node.test.ts": "899aaed0a5fc5173251acd2022afbac3411e057dd135acdee1c7345387bc0287"
   },
   "models": {
     "CurrentLifecycle": {
@@ -2598,7 +2600,7 @@
     },
     {
       "kind": "implementation_regression_not_modeled",
-      "name": "source_member_actual_git_sqlite_and_package_compatibility",
+      "name": "source_member_actual_git_sqlite_and_installed_manager",
       "files": [
         "packages/core/src/upstream-source.ts",
         "packages/core/src/shared-current-source-input.ts",
@@ -2611,7 +2613,19 @@
         "packages/core/test/candidate-snapshot.node.test.ts",
         "packages/core/test/shared-source-manager-dispatch.node.test.ts"
       ],
-      "scope": "The new finite model abstracts known member capability and cache generations only. Controlled real Git tests verify metadata patches and tree modes without fetching unrelated resource bytes. Exact physical ready records avoid newly unsupported acquisition parsing. Actual SQLite binds key/version/scope/Library and preserves the original v1 payload. The fixed-manager test uses a real installed package, controlled HTTP and independent manager processes to reject a patched direct request with zero writes, then prepare untransformed members while retaining old M and unrelated unsupported Sources. An explicit old/new installed SDK replay is separate evidence for catalog/snapshot/consume coexistence; no permanent CI test fetches a historical package. These do not prove live Notion, ordinary Pi, natural-model delivery or all old management commands."
+      "scope": "The finite model abstracts known member capability and cache generations only. Controlled real Git tests verify metadata patches and tree modes without fetching unrelated resource bytes. Actual SQLite accepts only v2, with exact key/version/scope/Library, and the same canonical address participates in capacity and reclamation. Old v1 payloads are rejected. Existing current-schema candidate fixtures retain cross-address, scope and version rejection. The installed-manager regression starts the actual independent consumer service with a private canonical scheduler root, rejects a patched direct request with zero writes, and prepares supported untransformed members while retaining immutable old artifacts and unrelated unsupported Sources. These are concrete tests, not a proof of live Notion, ordinary Pi, natural-model delivery or every management command."
+    },
+    {
+      "kind": "implementation_regression_not_modeled",
+      "name": "ah1370_audit_service_boundary",
+      "files": [
+        "packages/cli/src/consumer-service-client.ts",
+        "packages/cli/src/consumer-service.ts",
+        "packages/cli/test/consumer-service.node.test.ts",
+        "packages/cli/test/consumer-service-client.node.test.ts",
+        "packages/core/test/cache-retention.node.test.ts"
+      ],
+      "scope": "Independent audit repairs keep fixed same-owner relative references local, expose projection conflicts and filesystem failures without invalidating valid V, remove v1 candidate readers, and bind the sole v2 cache address to actual retention and capacity accounting. SDK4/consume2 remain the only consumption contracts. The actual service speaks only IPC2 NDJSON; authorization presentation crosses the socket while core retains callback and grant ownership. Real services replace implicit SDK owners in the existing candidate and installed-manager fixtures. Notion REST totals explicitly exclude unmetered OAuth/MCP HTTP. These are concrete implementation obligations; the existing finite state variables, configurations, rule inventories and production guards are unchanged. The Linux Vitest classifier recognizes the observed framework Assertion and _Assertion stacks without accepting an arbitrary failure. The immutable-runtime guard fixture closes the actual private operation Scope; cancelling an IPC wait no longer misidentifies that ownership boundary."
     }
   ],
   "maintenance": {
@@ -3220,5 +3234,83 @@
     ],
     "scope": "The single file Store and local D/serving/V/S boundary replace SQL snapshots, detached object readers and Broker-owned installation. The two new finite slices retain complete independent rule inventories and original defect cases. Final implementation deltas preserve first-writer immutable manifests, exact resource staging, current owner/Files/Source fences and known-denial checks. The shared producer remains owned through its handoff, but completed jobs close to new waiters before publication; a later resource request performs its own current eligibility. GC recovery begins at first confirmed exit, not last activity. Default preparation rechecks complete root and Requires generations and refreshes a newly enabled Default instead of reusing old false metadata. SDK4 fixed file/list/resource/export operations first use the existing offline core reader under the same producer barrier; only declared missing bytes or a typed current cross-member relationship can request the service. No arbitrary failure selects another reader. Current/graph discovery remains explicit service work. Tests now declare canonical private scheduler roots, actual independent services and real artifact paths/modes rather than old objects/snapshots. Rebase retained the incoming Source Manager routing tests and guards. Added pure argument checks and exact metrics callback coverage are concrete boundaries, not new finite properties.",
     "evidence_boundary": "A reviewed source inventory is not a passing run receipt or a refinement proof. Model and actual-guard results, service/process tests, installed Pi/provider input, conversion and production fleet acceptance retain separate evidence."
+  },
+  "ah1370_post_audit_review": {
+    "reviewed_from": "fac6b512ed6b294e20713e3ccf623ee08c2012fd",
+    "product_checkpoint": "3fa22bc04ac55fcb65882363aaa95ffda5260f1e",
+    "changed_files": [
+      {
+        "path": "packages/core/test/sdk-immutable-read.node.test.ts",
+        "before": "7edac7fd813cfaba4529fc83b46ca8436cce20cba2ea795dbc888bca65d5c25c",
+        "after": "1299fc1040200740bfe86723fe1492b33ac44811d0b343a7bcf5a5a8bee87fd2"
+      },
+      {
+        "path": "packages/core/src/sqlite-state.ts",
+        "before": "5ec689e2a056ddff216eb36c1e994703a3e49d9ff1b9c16b6186c7ca9edab6e5",
+        "after": "26a7a3e87a6ac22217e4c635ea439b43f3e9d01b09fe1bf9206acf0a2029c4fb"
+      },
+      {
+        "path": "packages/core/test/candidate-snapshot.node.test.ts",
+        "before": "22dee4fb9bb6a4f3a4eccf2d562e4fcbf05aaa59d14c16da4cc4c1b9d8d44c74",
+        "after": "fd28416d2a0598ca9c38d443287d8a8b14b6fbabb005f296a859f127314aa7fc"
+      },
+      {
+        "path": "packages/core/src/cache-retention-model.ts",
+        "before": "cb2461adb63ad454321bb4eb6504c243b3855f3eea9e68e6c4b8730eb72f2662",
+        "after": "76931b2e649b7683591c280cf2f6e67d0c205078424ec3f54d2987aadf17966a"
+      },
+      {
+        "path": "packages/core/src/shared-source-materialization-state.ts",
+        "before": "ce3bcf5bafbe63c9e55c6c591e83e091801df2f6529c540339d61d4a397d454a",
+        "after": "4e107aa20aad75662020bb2dc10d2e02cf91761a87aa605f2c51ff33014afa91"
+      },
+      {
+        "path": "packages/core/test/shared-source-manager-dispatch.node.test.ts",
+        "before": "9a2bb66fb6c7e1ff836fd69688137fd9057b2d2350e8113ecca6d9d0d73de78c",
+        "after": "8eb4d3afe0581baab31b478f736fe26699241e3755a6071ed10a15b69dba98fb"
+      },
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c",
+        "after": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6"
+      },
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "0da85595eec44eb743505d6db5e27fe9441b87925444c9113bb7bd677d369ca5",
+        "after": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77"
+      },
+      {
+        "path": "packages/cli/src/consumer-service-client.ts",
+        "before": "13c4308f4afabc959c3fce5fd0270cbcea950cde7bd6b53264847a24d40f4d24",
+        "after": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "b26fd643451db0152fb4c20362bb6b7d8c8ef647b73bb6f1fbe875ece2bda084",
+        "after": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40"
+      },
+      {
+        "path": "scripts/formal_mutation_result.py",
+        "before": "6eddb3799a61873a459301b21bef1b3516d30cbbd936f2f562edb7251aebd3d3",
+        "after": "188d345146765189591c7d1bd7e8265a244b294d606dda61214a5bdf222e8c85"
+      },
+      {
+        "path": "scripts/formal-runner-contract.test.mjs",
+        "before": "aaabb9e87b39a043b41ef51207f66d838b00327bbaf4b136989969a28da3ead8",
+        "after": "72922664700313ffa1693d88b130e2e86c56763bf2b5bb090c06819cb22149c0"
+      },
+      {
+        "path": "packages/cli/test/consumer-service-client.node.test.ts",
+        "before": null,
+        "after": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2"
+      },
+      {
+        "path": "packages/core/test/cache-retention.node.test.ts",
+        "before": null,
+        "after": "899aaed0a5fc5173251acd2022afbac3411e057dd135acdee1c7345387bc0287"
+      }
+    ],
+    "scope": "Independent audit repairs keep fixed same-owner relative references local, expose projection conflicts and filesystem failures without invalidating valid V, remove v1 candidate readers, and bind the sole v2 cache address to actual retention and capacity accounting. SDK4/consume2 remain the only consumption contracts. The actual service speaks only IPC2 NDJSON; authorization presentation crosses the socket while core retains callback and grant ownership. Real services replace implicit SDK owners in the existing candidate and installed-manager fixtures. Notion REST totals explicitly exclude unmetered OAuth/MCP HTTP. These are concrete implementation obligations; the existing finite state variables, configurations, rule inventories and production guards are unchanged. The Linux Vitest classifier recognizes the observed framework Assertion and _Assertion stacks without accepting an arbitrary failure. The immutable-runtime guard fixture closes the actual private operation Scope; cancelling an IPC wait no longer misidentifies that ownership boundary.",
+    "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
   }
 }

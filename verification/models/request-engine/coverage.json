@@ -23,8 +23,9 @@
     "packages/core/src/shared-immutable-read.ts": "e99cb0238e19486ad3d56c7063a38df0655183669ac56b92693810bbae924ca9",
     "packages/core/src/resource-read.ts": "1cb092c5dd9e7185232cccbbb018860e85bdc4624c3f06422a85590b766e000a",
     "packages/cli/src/runtime.ts": "6d6f3c48b60c5c6869392f57c41c5b8d06752de681fe454a0eca090b0da0bb1f",
+    "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/core/test/shared-immutable-read.test.ts": "7f5d980fbfcfb381327b565c48c8928e8c62ac76184bb18f4b0f04b640113658",
-    "packages/core/test/sdk-immutable-read.node.test.ts": "7edac7fd813cfaba4529fc83b46ca8436cce20cba2ea795dbc888bca65d5c25c",
+    "packages/core/test/sdk-immutable-read.node.test.ts": "1299fc1040200740bfe86723fe1492b33ac44811d0b343a7bcf5a5a8bee87fd2",
     "scripts/sdk-source-fixture.mjs": "08a2154d931523ea9cbbfd9d2f2a500134aac70ea56b37a66ce1f196812cccaf",
     "vitest.config.ts": "6c09c15c30f5101e877e73f3e61b3564551a36771dee9c39419813f6775df303",
     "packages/core/src/shared-current-resource.ts": "6e2ccfacd1bcdc1955c9a6d084e59f95178b4c07b0e3f3ae596ad483f255c4d8",
@@ -32,7 +33,7 @@
     "packages/core/src/request-budget-http.ts": "dec67067ce708d24523f79880471dc96177025b5b2adb3a3876d2dc28b174797",
     "packages/core/src/shared-current-invocation.ts": "043dc5f1e5f4be6f07c79649e5233bf56bda65b03e303be8b0f03655e9f9a91b",
     "packages/core/test/shared-current-invocation.test.ts": "5274a5354b814fb877145ff53f82728f564ab9865622089e58d8e2d26be15df2",
-    "packages/cli/src/sdk.ts": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c",
+    "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
     "packages/cli/test/sdk.test.ts": "88f65737e7c0ec482d1559f5304f58b31b9690c3a87dcffb952886b3da9521ef",
     "packages/core/src/upstream-source.ts": "35a68d3a05aa5d92e92bfada7b82dfcf13f4b058e875e1d5e13690748651f387",
@@ -40,7 +41,10 @@
     "packages/core/node_modules/@effect/platform-node-shared/src/NodeChildProcessSpawner.ts": "0e1b55d9e2a52d8d05b720098f485f9d427fa41100795c340bf1ffa1406e1ee3",
     "packages/core/node_modules/@effect/platform-node-shared/src/internal/nodeChildProcessSpawner.ts": "01c3a18cbb62c17952ff1c28e1011ac6fb4bbb04b9be532ad06467032d2093f4",
     "packages/core/src/shared-source-member-discovery.ts": "0ea680924b3f5e0496c73768c2b2cdbcb940c4aa70c3f9db0ed3e75211004f77",
-    "packages/core/test/shared-source-directory.test.ts": "4b3d600ed4d25112f63d6647a5d0323f74b07b9b5cfedce4437b3124ce385c23"
+    "packages/core/test/shared-source-directory.test.ts": "4b3d600ed4d25112f63d6647a5d0323f74b07b9b5cfedce4437b3124ce385c23",
+    "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
+    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+    "packages/cli/test/consumer-service.node.test.ts": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40"
   },
   "models": {
     "SharedProducer": {
@@ -458,11 +462,12 @@
         "packages/core/src/shared-current-resource.ts",
         "packages/core/src/resource-read.ts",
         "packages/cli/src/runtime.ts",
+        "packages/cli/src/service-operations.ts",
         "packages/core/test/sdk-immutable-read.node.test.ts",
         "packages/core/test/shared-current-fixture.ts",
         "scripts/sdk-source-fixture.mjs"
       ],
-      "scope": "The current reader supplies exact owner/content and policy identity to the unchanged bounded pending-byte coalescer and executes the producer through detached.run. The standard runtime enables that capability. The public SDK regression uses current resource rows and an owned HTTP service to observe creator cancellation, last waiter cancellation and budget/Store/credential isolation. Its creator-cancellation case opts into a legal empty first Record page with a continuation; the next page must start after the creator runtime closes and still deliver complete bytes. Binding the producer to that closed creator must fail at both survivor-ready assertions with a structured NOTION_SCHEDULER_UNAVAILABLE, or STATE_CONFIG_ERROR whose details identify sqlite_state, SqlError, execute and ERR_INVALID_STATE. Current evidence may encounter the creator's closed SQLite connection before its closed scheduler. Generic configuration errors, missing services, module or syntax failures and timeouts are rejected. Fixture write support is opt-in and unused by these SDK cases; default pagination, hold, abort and authentication controls are unchanged. Resource schema, authoring, attachment correctness and Store publication are not modeled here. An explicitly declared Skills data-source schema also enables its exact metadata GET and empty relation defaults on created Skill pages; SDK lifetime cases do not declare that schema or enable writes."
+      "scope": "The current reader supplies exact owner/content and policy identity to the unchanged bounded pending-byte coalescer and executes the producer through detached.run. The standard runtime enables that capability. SDK4 cancellation detaches an IPC waiter; it does not close the service-owned operation runtime. The immutable-runtime-scope guard therefore uses the existing real service-operations.readResources entry, with the fixture daemon stopped after public bootstrap, to run two independent operation Scopes against the same controlled HTTP source. Cancelling the creator operation must close its actual SQLite/scheduler Scope while the survivor still receives complete bytes; a legal empty first Record page forces the next page to start after that closure. Both immediate and delayed eligibility cases retain the structured NOTION_SCHEDULER_UNAVAILABLE or STATE_CONFIG_ERROR/sqlite_state/SqlError/execute/ERR_INVALID_STATE mutation oracle. Generic configuration errors, missing services, syntax failures and timeouts are rejected. Other public SDK cases continue to cover finite service work after client detachment, last client cancellation, and budget/Store/credential isolation. This is a private service-operation runtime check, not a public SDK route to remote work. Resource schema, authoring, attachment correctness and Store publication are not modeled here."
     },
     {
       "name": "request_transport_identity_and_outcomes",
@@ -476,7 +481,7 @@
       "scope": "Transport identity retains effective queue budget and RequestBudget identity. Multipart partNumber also participates in request identity, but multipart protocol is outside the model. Detached current reads provide their own HTTP service and transport Scope. Scheduler guards and uncertain-write classification implement the named admission rules; first exhaustion remains terminal for this budget. Byte-trigger calculation and immutable limits are exercised by implementation tests rather than TLA state variables."
     },
     {
-      "name": "sdk3_root_selection_boundary",
+      "name": "sdk4_root_selection_boundary",
       "files": [
         "packages/cli/src/sdk.ts",
         "packages/cli/src/operation-runtime.ts",
@@ -484,7 +489,7 @@
         "packages/core/test/sdk-immutable-read.node.test.ts",
         "scripts/sdk-source-fixture.mjs"
       ],
-      "scope": "SDK3 rejects retired selectors and compares fixed resource owners to the selected canonical Library root. selectLibrary uses the local Store runtime without constructing HTTP transport/scheduler; remote resolveLibrary is a separate operation. SDK HTTP fixtures declare actual root/children/four DB/DS independently. Existing creator/last-waiter cancellation, isolated environment/budget/Store and original validation checks remain. These selector, physical-root and local-configuration facts are concrete obligations outside the finite producer/admission variables."
+      "scope": "SDK4 rejects retired selectors and compares fixed resource owners to the selected canonical Library root. selectLibrary uses the local Store runtime without constructing HTTP transport/scheduler; remote resolveLibrary is a separate operation. SDK HTTP fixtures declare actual root/children/four DB/DS independently. Existing creator/last-waiter cancellation, isolated environment/budget/Store and original validation checks remain. These selector, physical-root and local-configuration facts are concrete obligations outside the finite producer/admission variables."
     }
   ],
   "unmodeled_bindings": [
@@ -550,6 +555,16 @@
         "openSourceGitTree scoped acquisition"
       ],
       "scope": "The service-owned Source-directory operation installs the existing whole-invocation RequestBudget before the first Library read. Its default allowance remains 1000 HTTP requests, 512 MiB payload bytes and 600000 ms; service producer cancellation and the supplied preparation budget remain effective; public client cancellation detaches its wait. Core directory fibers share this same service and do not each receive a new ten-minute allowance. The pure core export requires its caller to own the overall deadline. Provider and Notion paths retain existing admission and process-group cleanup. RequestBudget checks before candidate-cache read and publication prevent a caught provider exhaustion from becoming a completed partial cache observation. A real controlled HTTP case holds four Git fetches under one three-second parent budget, verifies the other two Sources never start, observes each original process handle termination and an empty final process-group inventory, and requires REQUEST_BUDGET_EXHAUSTED with no candidate cache or semantic write. Signal termination is recorded as the actual platform result, not fabricated as exit zero. These are concrete implementation regressions; the existing RequestAdmission and SharedProducer models do not model Git process groups, wire/object bytes, directory schemas, SQLite publication or wall-clock deadlines."
+    },
+    {
+      "kind": "implementation_regression_not_modeled",
+      "name": "ah1370_audit_service_boundary",
+      "files": [
+        "packages/cli/src/consumer-service-client.ts",
+        "packages/cli/src/consumer-service.ts",
+        "packages/cli/test/consumer-service.node.test.ts"
+      ],
+      "scope": "The real private service-operation Scope is now the immutable-runtime-scope mutation boundary. A public IPC waiter cannot close an accepted daemon producer. The resource request absolute deadline also survives service queue delay: expiry before dequeue starts no acquisition; an active expiry closes its own operation under the original sharing policy, not unrelated shared work. Fixed same-owner relative resolution uses the existing local reader and never starts the service. IPC2 foreground search cancellation owns only its search waiter. Actual service totals identify their Notion REST scope and do not claim OAuth/MCP HTTP is zero. RequestAdmission and SharedProducer transitions, complete configurations and rules remain unchanged; socket framing, queue clocks and OS resources are concrete test obligations."
     }
   ],
   "maintenance": {
@@ -732,5 +747,45 @@
     ],
     "scope": "The public SDK no longer owns remote runtimes: private service operations retain the existing read-only acquisition, bounded scheduler and request budgets. The daemon captures its own environment and shares the ordinary user request queue with management; content roots do not partition quota. Prefetch priority, rate-share, preemption, deferred permits and old SQLite priority columns are removed together. Old persisted queue state requires the one-time offline cutover; there is no compatibility schema path. FIFO admission, shared credential/connection/workspace/endpoint cooldown, retry classification, network-blocked capacity and actual process lease recovery remain. Independent service ownership outlives cancelled client waits; the two finite models cover core producer/admission behavior, not the IPC queue, waiter socket or service process. Exact missing-file reads retain their original caller deadline through local checking and queue wait. Installed fixed reads construct no HTTP transport or scheduler. Actual service totals count background HTTP and bytes once; explicit metrics can publish counts with trace recording disabled. Existing test fixtures now explicitly start a separate service with isolated canonical queue roots. No model, defect configuration, rule inventory or existing mutation target is weakened.",
     "evidence_boundary": "A reviewed source inventory is not a passing run receipt or a refinement proof. Model and actual-guard results, service/process tests, installed Pi/provider input, conversion and production fleet acceptance retain separate evidence."
+  },
+  "ah1370_service_operation_runtime_review": {
+    "issue": "AH-1370 / AH-1360",
+    "guard": "immutable-runtime-scope",
+    "owner": "shared-current-resource detached immutable producer; service-operation invocation Scope",
+    "changed_files": [
+      "packages/core/test/sdk-immutable-read.node.test.ts",
+      "scripts/check-formal-mutations.py",
+      "packages/cli/src/service-operations.ts"
+    ],
+    "correspondence": "The daemon owns accepted finite work after a public IPC waiter leaves. A different boundary still exists between independent admitted operation runtimes, each with its own bounded lifetime and SQLite/scheduler resources. The reviewed existing two-case fixture now calls the actual internal service operation and closes the creator Scope before the shared resource's continuation page. It retains actual HTTP, same-store coalescing, complete immutable bytes, two eligibility timings, and exact closed-runtime failure classification. No producer guard or model transition is weakened, and no SDK remote fallback is added.",
+    "result": "correspondence_only; mutation and runtime receipts are separate"
+  },
+  "ah1370_post_audit_review": {
+    "reviewed_from": "fac6b512ed6b294e20713e3ccf623ee08c2012fd",
+    "product_checkpoint": "3fa22bc04ac55fcb65882363aaa95ffda5260f1e",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c",
+        "after": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6"
+      },
+      {
+        "path": "packages/cli/src/consumer-service-client.ts",
+        "before": null,
+        "after": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1"
+      },
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": null,
+        "after": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": null,
+        "after": "b0eff97613f6b7b9847f2ecbac2a0eb9736b4080d112503c7b9130a3451a6a40"
+      }
+    ],
+    "scope": "The real private service-operation Scope is now the immutable-runtime-scope mutation boundary. A public IPC waiter cannot close an accepted daemon producer. The resource request absolute deadline also survives service queue delay: expiry before dequeue starts no acquisition; an active expiry closes its own operation under the original sharing policy, not unrelated shared work. Fixed same-owner relative resolution uses the existing local reader and never starts the service. IPC2 foreground search cancellation owns only its search waiter. Actual service totals identify their Notion REST scope and do not claim OAuth/MCP HTTP is zero. RequestAdmission and SharedProducer transitions, complete configurations and rules remain unchanged; socket framing, queue clocks and OS resources are concrete test obligations.",
+    "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
   }
 }
