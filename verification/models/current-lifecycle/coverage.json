@@ -290,7 +290,7 @@
       "scope": "Unknown writes retain their original intent and gate. An ambiguous property value stays blocked even when it equals desired. Control-record witness readback may establish this one original request; it does not recover its network ACK. A cancelled waiter does not revoke an accepted server mutation. Explained pending/blocked outcomes satisfy conditional progress, without promising automatic convergence or eventual remote visibility. Parent replacement also waits for every original child action. The two-child bound detects a parent-first or partial-child preflight; it is not an unbounded refinement proof. ACK/unique causal completion and desired-content verification remain separate."
     },
     "SourceMemberAdmission": {
-      "kind": "bounded_source_member_capability_and_candidate_generations",
+      "kind": "bounded_source_member_capability_and_current_candidate_cache",
       "symbols": [
         "currentSourceMemberWriteReason",
         "SourceDirectory.git_representation",
@@ -299,9 +299,9 @@
         "prepareCurrentSourceFromDiscovery independent blob checks",
         "Broker blocked-candidate admission"
       ],
-      "bounds": "Three exact members: one untransformed, one transformed and one already ready; one old v1 slot and one absent/current v2 slot per member; one read/discovery/selection/manager sequence per member plus one directly forged transformed request. Two positive initial cache states and six independent faulty configurations.",
+      "bounds": "Three exact members: one untransformed, one transformed and one already ready. One absent/current v2 cache per member, one read/explicit-observation/selection/manager sequence and one directly forged transformed request. Cold/current positive states and six independent faulty configurations. Unsupported protocol input exists only in the deliberately removed-schema case.",
       "assumptions": "Exact scope, registered identity, physical ready status and complete member metadata have already been validated. Metadata and manager steps return, and weak fairness covers the finite admission actions. This model does not prove provider termination, full directory coverage, HTTP ordering, filesystem persistence or frontend authorization.",
-      "scope": "Known unsupported transformations remain blocked without consumer management dispatch, while ready content remains readable and a direct forged request still meets the independent writer check. Legacy candidates cannot be actionable to the new reader; fresh v2 is reused without replacing the v1 address/format. oldSlot integers abstract only address and format preservation, not exact payload bytes or whole-Store immutability. Real SQLite, installed old/new SDK and fixed-manager regressions own those concrete obligations. Exact stable-ID selection without a new tree scan leaves unknown layout to full manager validation."
+      "scope": "Only the current protocol can supply actionable candidates, and published current candidates keep their exact selected cache address. Known unsupported transformations remain blocked without management dispatch; physical ready content remains readable and the manager independently rejects a directly forged transformed request. Version and address symbols abstract decoded protocol and key/scope/Library correspondence. Actual SQLite/SDK guard regressions establish their concrete parsing and publication behavior. There is no second reader, old-slot preservation or old/new package compatibility obligation. Exact stable-ID selection without a new tree scan leaves unknown layout to full manager validation."
     },
     "LocalDistribution": {
       "kind": "bounded_local_default_distribution",
@@ -1689,14 +1689,14 @@
     },
     {
       "model": "SourceMemberAdmission",
-      "config": "legacy.cfg",
+      "config": "cold.cfg",
       "expected_broken": [],
       "expected_rules": [
         "TypeOK",
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -1712,7 +1712,7 @@
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -1728,7 +1728,7 @@
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -1737,14 +1737,14 @@
     },
     {
       "model": "SourceMemberAdmission",
-      "config": "legacy-negative.cfg",
+      "config": "version-negative.cfg",
       "expected_broken": ["CurrentCandidatesRequireV2", "UnsupportedIsBlocked"],
       "expected_rules": [
         "TypeOK",
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -1754,13 +1754,13 @@
     {
       "model": "SourceMemberAdmission",
       "config": "address-negative.cfg",
-      "expected_broken": ["OldCacheSlotPreserved"],
+      "expected_broken": ["CurrentCacheHasExactAddress"],
       "expected_rules": [
         "TypeOK",
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -1776,7 +1776,7 @@
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -1792,7 +1792,7 @@
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -1808,7 +1808,7 @@
         "CurrentCandidatesRequireV2",
         "UnsupportedIsBlocked",
         "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
+        "CurrentCacheHasExactAddress",
         "BlockedCandidateDoesNotDispatch",
         "WriterRechecksTransformation",
         "AdmissionEventuallyExplained",
@@ -2326,8 +2326,12 @@
         "packages/core/test/candidate-snapshot.node.test.ts",
         "packages/core/test/shared-source-manager-dispatch.node.test.ts"
       ],
-      "mutations": ["source-member-capability", "source-member-cache-version-address"],
-      "scope": "Known unsupported transformations remain blocked without consumer management dispatch, while ready content remains readable and a direct forged request still meets the independent writer check. Legacy candidates cannot be actionable to the new reader; fresh v2 is reused without replacing the v1 address/format. oldSlot integers abstract only address and format preservation, not exact payload bytes or whole-Store immutability. Real SQLite, installed old/new SDK and fixed-manager regressions own those concrete obligations. Exact stable-ID selection without a new tree scan leaves unknown layout to full manager validation."
+      "mutations": [
+        "source-member-capability",
+        "source-member-cache-version",
+        "source-member-cache-address"
+      ],
+      "scope": "One current v2 candidate address and schema replace the retired dual-reader contract. A removed schema literal can admit an unsupported protocol; a removed exact key/scope/Library predicate can publish a foreign payload. The two independent actual mutations run the existing real SQLite/SDK rejection test. The model abstracts those guards as accepted version and publication address, not payload bytes or storage refinement. Known unsupported transformations remain blocked without management dispatch, ready physical content remains readable, and the manager independently rejects a directly forged transformed request."
     },
     {
       "name": "local_target_installation_and_projection",
@@ -2880,27 +2884,14 @@
     "proof_scope": "real Git plus owned HTTP regression; model definitions, case/rule inventories and mutation guards unchanged"
   },
   "source_member_admission_review": {
-    "base_commit": "ffa49e8e609a73ae9d70f40394ebf8199cf01086",
-    "scope": "Known unsupported transformations remain blocked without consumer management dispatch, while ready content remains readable and a direct forged request still meets the independent writer check. Legacy candidates cannot be actionable to the new reader; fresh v2 is reused without replacing the v1 address/format. oldSlot integers abstract only address and format preservation, not exact payload bytes or whole-Store immutability. Real SQLite, installed old/new SDK and fixed-manager regressions own those concrete obligations. Exact stable-ID selection without a new tree scan leaves unknown layout to full manager validation.",
-    "model_delta": {
-      "model": "SourceMemberAdmission",
-      "positive_configs": 2,
-      "negative_configs": 6,
-      "rules": [
-        "TypeOK",
-        "CurrentCandidatesRequireV2",
-        "UnsupportedIsBlocked",
-        "ReadyRemainsReadable",
-        "OldCacheSlotPreserved",
-        "BlockedCandidateDoesNotDispatch",
-        "WriterRechecksTransformation",
-        "AdmissionEventuallyExplained",
-        "NoDeadlock"
-      ],
-      "actual_mutations": ["source-member-capability", "source-member-cache-version-address"]
-    },
-    "unchanged": "Existing eleven models, their 77 configurations and previous mutation semantics are unchanged. Public candidate and persisted SourcePlan schemas are unchanged; only the private source-member cache uses a new versioned address.",
-    "proof_boundary": "Reviewed hashes bind source correspondence; actual model, mutation, SDK/package and provider results are separate retained evidence."
+    "status": "current_single_track_correspondence",
+    "scope": "SourceMemberAdmission has cold/current positive configurations and six independent defects: capability, unsupported protocol, foreign address, manager, ready preservation and blocked dispatch. There is one current cache and no old-reader slot, format-preservation obligation or compatibility consumer. The prior two-slot model and its mutation are retired in this change. The complete independent rule inventory retains TypeOK, NoDeadlock, conditional explanation and all meaningful capability/dispatch/ready/manager properties; exact current address publication replaces the obsolete preservation property. The unsupported-protocol defect abstracts malformed input accepted after schema removal, not a supported fallback reader. Metadata observation is explicit and assumed to return; the model does not prove provider liveness, parsing, SQLite or arbitrary concurrency.",
+    "actual_mutations": [
+      "source-member-capability",
+      "source-member-cache-version",
+      "source-member-cache-address"
+    ],
+    "evidence_boundary": "Current source/hash review does not inherit prior model results. Execute every configuration of this changed slice and each changed actual guard, retain first failures and restored baselines, and keep final full-suite CI separate."
   },
   "local_distribution_review": {
     "status": "reviewed_for_selected_models_and_concrete_mutations",

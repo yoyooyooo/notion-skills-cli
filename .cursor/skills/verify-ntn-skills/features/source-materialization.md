@@ -20,7 +20,7 @@ node scripts/sdk-fixture.ts --outdir /absolute/owned/materialization-fixture --c
 node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/sdk-source-fixture.node.test.ts
 node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/shared-source-manager-dispatch.node.test.ts
 node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/catalog-retirement.node.test.ts packages/core/test/source-materialization-finalization.node.test.ts
-node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/candidate-snapshot.node.test.ts packages/core/test/shared-sqlite.node.test.ts -t "actual SDK Source discovery|versioned candidate slots|Source candidate metadata|unfinished materialization input"
+node node_modules/vitest/vitest.mjs run --config vitest.config.ts packages/core/test/candidate-snapshot.node.test.ts packages/core/test/shared-sqlite.node.test.ts -t "actual SDK Source discovery|one current candidate slot|Source candidate metadata|unfinished materialization input"
 bun test packages/core/test/shared-source-registration-compat.test.ts packages/core/test/shared-source-member-discovery.test.ts packages/core/test/shared-source-materialization-management.test.ts packages/core/test/shared-source-materialization-receipt.test.ts packages/core/test/shared-source-materialization-legacy-registration.test.ts packages/cli/test/management.test.ts packages/cli/test/source-manager-transport.test.ts packages/core/test/shared-current-source-writer.test.ts packages/core/test/shared-current-operation.test.ts packages/core/test/shared-current-source-write.test.ts --timeout 60000
 bun test packages/core/test/shared-source-directory.test.ts packages/core/test/upstream-source.test.ts packages/core/test/upstream-source-batch.test.ts packages/core/test/source-git-runtime.test.ts packages/core/test/shared-current-portable.test.ts --timeout 60000
 ~~~
@@ -42,7 +42,7 @@ manager 重读声明后独立拒绝；已有 ready 物理记录仍可按普通�
 一个未完成的 Source 来证明名字全库唯一。新回归使用实际注册 parser、只读发现和
 core manager 的远端写账本；真实 Git/包/宿主和多 Source 覆盖另验，不扩大有限模型结论。
 
-### 成员转换与候选缓存代次
+### 成员转换与当前候选缓存
 
 Source 声明本身可写不等于每个 member 都能保留原 Git bytes。目录以声明 patch 和已观察的
 完整 tree 模式记录内部 `git_representation`，不读取附件来制造完整 manifest。已知 patch、
@@ -51,17 +51,15 @@ Source 声明本身可写不等于每个 member 都能保留原 Git bytes。目�
 外部资源 acquisition 声明无法解析而降级。exact stable ID 快路径没有额外树扫描，未观察到的
 布局不在该预拒绝保证内；manager 必须独立读取、验证实际完整 snapshot 与每个固定 blob。
 
-私有 SourceMemberCache v1 原址 `<library>.json` 保留。新实现只读取、写入和退休
-`<library>.v2.json`，其 payload.version 必须为 2；version 与地址、Library、scope 严格绑定。
-旧 materializable 候选不能进入新快照或与 fresh v2 合并。旧包仍使用其原地址，这不表示旧
-cache 管理命令理解所有新地址。不要删除日用缓存来模拟升级成功。
+SourceMemberCache 只接受 `<library>.v2.json` 与 payload.version=2，地址、Library、
+scope 与每个候选的 owner 精确绑定。错误版本、外域和旧地址必须被拒绝。现役地址也参与
+统一容量与回收核算；回收不改未结管理意图，系统 Trash 不可用时保留原件并明确报告。
 
-`candidate-snapshot.node.test.ts` 用真实 SQLite 检查旧槽不可见、新发现后的 v2 复用、
-原槽字节保持和跨 scope/地址拒绝。`shared-source-manager-dispatch.node.test.ts` 另用真实
-Git、公开 SDK、完整已安装 CLI 和固定 manager：对 patched 候选强制提交仍零语义写；
-同 Source 未转换目标与旧 M 可正常物化和消费，无关 unsupported Source 不变，投影为零。
-回放旧包与新包共用 Store 时须保存两套实际 SDK 路径/hash、catalog/snapshot/consume 原值和
-v1/v2 SQLite 原行；这份实际兼容证据与有限模型的地址抽象分开。
+`candidate-snapshot.node.test.ts` 用真实 SQLite/SDK 检查现役候选复用、错误协议和跨
+scope/地址拒绝。`shared-source-manager-dispatch.node.test.ts` 使用真实 Git、公开 SDK、
+完整已安装 CLI、独立消费服务和固定 manager：对 patched 候选强制提交仍零语义写；
+同 Source 未转换目标与原 ready 成员可正常物化和消费，无关 unsupported Source 不变，
+投影为零。包和服务必须来自所选同一代；历史版本只保留为历史证据，不作为现役 reader。
 
 ## 固定树上的完整名字目录
 
@@ -151,9 +149,9 @@ blocked 后消费者鉴权失败，以及取得回执后的实际 abort。实际
 2. 真正用户输入的字面 `$name` 才签发当前 input receipt。引用/代码围栏里的美元名、模型生成文本、旧分支、旧 session、取消或过期 receipt 不得派发管理。候选不唯一、停用、未知、native 权威、注册改变均明确拒绝。
 3. 固定管理端在 canonical Store 的同一 fence 内完成完整 read–plan–write；apply、refresh、sync、materialize、相关 Source 文件/生命周期命令都受该边界约束。配置了 manager 的客户端不得落回本地 writer。SSH 断开、前台取消或超时不能释放未知写或转给新主机。
 4. 管理回执绑定 request、scope、Library、Source/member、accepted commit/revision 和真实物理 records。SDK 必须用消费者自身实际鉴权得到公共 scope，原管理 scope 保存在 manager_scope；不同凭据的真实 SQLite identities 要与回执逐项相符。ready 只说明管理目标已落地；它不能替代消费、正文或 provider 证据。回执先失效受影响事实，再完成并持久化同一 Library/消费者 scope 的真实完整 SDK catalog，最后走普通 SDK consume。仅有目标闭包的局部目录不能标成全量缓存；目录失败、非完整或 scope 改变时不能继续发布 ready 正文。use 包含全部真实 Requires，Members 保持惰性；旧 pins 不被回执直接替换。
-   这一链路须包含已有日用缓存升级的初态：同 scope 存在旧 v1 和当前 v2 目录，管理后的
-   退休不能依赖解码旧目录的全部消费字段。沿 Broker 的 `source-materialize-cache-upgrade`
-   运行真实首次引用、完整 provider 和新 PID 零远端暖读，不能用空 Store 成功替代。
+   这一链路包含同 scope 已有现役 schema 的过时目录观察；管理后按受影响 owner 退休
+   观察并取得真实新事实。沿 Broker 的 `source-materialize-metadata-retirement` 运行
+   真实首次引用、完整 provider 和新 PID 零远端暖读，不能用空 Store 成功替代。
 5. 对响应丢失的业务 mutation、Operation Record PATCH/retire 和父 Source/子 Skill 分别验证。未知原请求不因 desired 值相等或 idempotent 标签重发；只有原唯一写的终结证据才可放行。已知 ACK 与内容校验成功分开：ACK 可以终结派发，内容仍可能不合格。任何一个 child 仍可晚到时，父 successor 必须在首个 mutation 前拒绝。缺 dispatch 协议标记的旧 pending 保留并报告 unresolved。
 6. 用上述 Node suite 覆盖真实管理进程断连与原请求迟到应用，核原 pending/owner applying、零重放和后继拒绝。另沿实际 Pi `source-materialize-cancel-late` 场景，在精确业务 HTTP 已到达后执行真实 RPC abort 与 new_session；释放原请求后，以原 manager stdout/exit 和 Store 核验结清，证明迟到 receipt 没有向已取消回合或新 session 发布正文、绑定和选中图。新的明确 `$` 仍可正常消费，且不重复业务写。未执行该 Pi 场景时记录 `actual_pi_cancellation:not_run`。不能清空 Store、强写 ready 或启动另一操作来获得成功。
 7. 真 Pi 第一次 `$` 管理后核普通 consume 的 remote_writes=none、完整 root + Requires provider 字节、独立 management effects、固定 ref 和 session。全部 Notion markdown/blocks 投影写尝试为 0，既有阅读正文保持不变。
@@ -163,7 +161,7 @@ blocked 后消费者鉴权失败，以及取得回执后的实际 abort。实际
 
 ## 形式化与 statechart
 
-在同一 current-lifecycle suite 中维护 SourceMaterialization、SourceWriterSettlement 与 SourceMemberAdmission。前两者覆盖 additive 集合、同一 Source writer、完整 revision 绑定、惰性 sibling、durable dispatch、晚到写、唯一因果见证、取消和后继准入。SourceMemberAdmission 另覆盖 member blocked 到零派发、ready 不降级、旧候选不可 actionable、fresh v2 复用与旧槽保持，以及绕过目录时 manager 的独立拒绝。枚举有限模型的边界、外部 actor 假设和每条预期失败规则，保存 TLC、完整投影和 pstack statechart。
+在同一 current-lifecycle suite 中维护 SourceMaterialization、SourceWriterSettlement 与 SourceMemberAdmission。前两者覆盖 additive 集合、同一 Source writer、完整 revision 绑定、惰性 sibling、durable dispatch、晚到写、唯一因果见证、取消和后继准入。SourceMemberAdmission 另覆盖 member blocked 到零派发、ready 保持、错误协议拒绝、唯一 v2 候选的精确地址，以及绕过目录时 manager 的独立拒绝。枚举有限模型的边界、外部 actor 假设和每条预期失败规则，保存 TLC、完整投影和 pstack statechart。
 
 先审阅实际实现差异和 behavioral tests，再更新 coverage source hashes，运行整个现役 current-lifecycle 正负配置和实际 guard mutations。mutation 必须从 baseline pass 到行为断言失败，再精确还原通过。模型不证明 Notion 原子事务、外部非协作 writer、跨主机 CAS、fsync 或真实 provider；单 Source/有限动作抽象必须由实际多客户端/父子故障回放补齐。
 
