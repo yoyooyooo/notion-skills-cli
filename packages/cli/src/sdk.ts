@@ -13,7 +13,11 @@ import { consume as coreConsume, decodeConsumeInput } from "../../core/src/consu
 import { CONSUMER_CONTRACT_VERSION } from "../../core/src/consumer-model.ts"
 import { bindTarget, fileRef, parseTarget } from "../../core/src/ref.ts"
 import type { PrepareBinding } from "../../core/src/graph-prepare-model.ts"
-import { readSkill as coreReadSkill, listSkill as coreListSkill } from "../../core/src/snapshot.ts"
+import {
+  readSkill as coreReadSkill,
+  listSkill as coreListSkill,
+  resolveReference as coreResolveReference,
+} from "../../core/src/snapshot.ts"
 import {
   readResources as coreReadResources,
   decodeResourceReadInput,
@@ -335,11 +339,28 @@ export async function listSkill(
     )
   return remote("listSkill", target, options)
 }
-export function resolveReference(
+export async function resolveReference(
   relative: string,
   options: Operations.ResolveReferenceOptions,
 ): Promise<Operations.ResolveReferenceResult> {
-  return remote("resolveReference", relative, options)
+  try {
+    return await readFixedSelection(
+      (local) =>
+        runOfflineRuntimeOperation(
+          () => coreResolveReference(relative, { ...options, offline: true }),
+          local,
+        ),
+      options.offline ? undefined : () => remote("resolveReference", relative, options),
+      options,
+    )
+  } catch (error) {
+    if (error instanceof SkillsError)
+      throw fail(error.code, error.message, {
+        ...property(error.details),
+        effects: noConsumptionWrites(),
+      })
+    throw error
+  }
 }
 export function resolveLibrary(
   options: Operations.SdkOptions & { readonly library?: string } = {},
