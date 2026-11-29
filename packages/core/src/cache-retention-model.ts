@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { CacheCapacitySchema, fail, property } from "./model.ts"
+import { SOURCE_MEMBER_CACHE_ADDRESS } from "./shared-source-materialization-state.ts"
 
 export { CacheCapacitySchema }
 export type CacheCapacity = typeof CacheCapacitySchema.Type
@@ -22,9 +23,7 @@ export function rebuildableCacheKey(key: string): boolean {
     /^cache\/shared-derived-graphs\/[a-f0-9]{64}\/[a-f0-9]{64}\/[a-f0-9]{64}\.json$/u.test(key) ||
     /^cache\/current-source-sync\/[a-f0-9]{64}\/latest\.json$/u.test(key) ||
     /^cache\/shared-source-refs\/[a-f0-9]{64}\/latest\.json$/u.test(key) ||
-    /^cache\/source-members\/[a-f0-9]{64}\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.json$/u.test(
-      key,
-    )
+    SOURCE_MEMBER_CACHE_ADDRESS.test(key)
   )
 }
 

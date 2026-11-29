@@ -24,6 +24,10 @@ import type { SkillsError, Snapshot } from "../src/model.ts"
 import { sqliteState } from "../src/sqlite-state.ts"
 import { Store, StoreLive } from "../src/store.ts"
 import { selectionSnapshotIdentityInput } from "../src/snapshot-identity.ts"
+import {
+  SOURCE_MEMBER_CACHE_VERSION,
+  sourceMemberCacheKey,
+} from "../src/shared-source-materialization-state.ts"
 
 const key = (id: string) => `cache/shared-github-blobs/${id.repeat(40)}.json`
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
@@ -231,6 +235,39 @@ test.skipIf(process.platform !== "darwin")(
       )
     }),
 )
+
+test("current Source candidate caches participate in the shared capacity and reclamation boundary", async () =>
+  isolated(async (directory) => {
+    const scope = "d".repeat(64)
+    const library_id = "00000000-0000-4000-8000-000000000002"
+    const address = sourceMemberCacheKey(scope, library_id)
+    const candidates = { version: SOURCE_MEMBER_CACHE_VERSION, scope, library_id, candidates: [] }
+    await run(
+      directory,
+      Effect.gen(function* () {
+        const store = yield* Store
+        yield* store.writeJson(address, candidates)
+        expect(yield* store.readJson(address, Schema.Unknown)).toEqual(candidates)
+        yield* store.writeJson(journal, pending)
+        yield* configureCacheCapacity({ maxBytes: 0, retentionMs: 0 })
+      }),
+    )
+    const preview = await run(directory, previewCacheReclamation())
+    expect(preview.candidates.map((row) => row.key)).toEqual([address])
+    const reclaimed = await run(directory, reclaimCache({ planId: preview.plan_id }))
+    expect(reclaimed.reclaimed).toEqual([address])
+    expect(reclaimed.archive?.trash_confirmed).toBe(true)
+    await run(
+      directory,
+      Effect.gen(function* () {
+        const store = yield* Store
+        expect(yield* store.readJson(address, Schema.Unknown)).toBeUndefined()
+        expect(yield* store.readJson(journal, Schema.Unknown)).toEqual(pending)
+        yield* store.writeJson(address, candidates)
+        expect(yield* store.readJson(address, Schema.Unknown)).toBeUndefined()
+      }),
+    )
+  }))
 
 test("a changed preview is rejected before archive creation or index removal", async () =>
   isolated(async (directory) => {
