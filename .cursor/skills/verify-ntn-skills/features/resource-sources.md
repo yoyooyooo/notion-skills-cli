@@ -33,4 +33,4 @@ Source、resource、native 的每个 supporting 文件都需要 Files 身份与�
 
 ## 结果与清理
 
-报告所选 Source/member、完整目录、实际获取文件、请求/bytes、原件与页面正文分别覆盖的范围。沿 [harness](../references/harness.md#cleanup) 回收自有派生物，当前唯一内容先移交。只读 `shared-migration-inventory.ts` 暂用于识别旧载体的唯一当前 bytes，不进入普通消费或发布路径。
+报告所选 Source/member、完整目录、实际获取文件、请求/bytes、原件与页面正文分别覆盖的范围。沿 [harness](../references/harness.md#cleanup) 回收自有派生物，当前唯一内容先移交。必要的一次性保全完成后移除转换工具与旧读取入口；有效原件和未结管理意图不能随缓存清理丢失。

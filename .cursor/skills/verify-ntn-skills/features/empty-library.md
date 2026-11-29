@@ -11,7 +11,7 @@
 1. 用当前安装包执行 `ctl library init --parent PAGE_ID`，保存 `library.library_id` 为唯一 LIBRARY_ID，并核 `root_url` 指向该根页面；结果字段和只读 list 的 `next.argv` 保持。
 2. 用 `ctl library init --library LIBRARY_ID` 验证四表结构，再用 `ctl library inspect --library LIBRARY_ID` 核对 Skills、Files、Records、Sources 的绑定。空业务表应明确为空；缺表或初始化中断不得标为 ready。
 3. 对同一根通过 `init --library` 重复验证/检查；另一次新 `init --parent` 必须分配独立根，确认不会另建一组表。
-4. 在明确的独立 client config/state/cache 中执行当前 `list`，确认完整分页、空结果和远端零语义写。
+4. 在明确的独立 config/state/cache 中配置并启动配对消费服务，再执行当前 `list`，确认完整分页、空结果和远端零语义写；结束时关闭本次自有服务。
 5. 核未创建业务 Skill／Source、未改 default_library 或 host 配置。
    未配置消费默认库也能通过显式 LIBRARY_ID 完成后续流程；已有 default_library 不提供管理写目标。
 
@@ -40,6 +40,6 @@ LIBRARY_ID 在新会话重连。产品指引通过 `skills get` 读取，各阶�
 
 ## Verify and stop
 
-当前安装态验证复用 `bun run package:check`：新鲜 tarball、SDK v3、当前服务事实、精确正文和文件目录、预算与取消。该受控服务并不证明真实空库初始化，也不证明 Pi 已日用。后者使用 AH-1197/AH-637/AH-1198 的当前两机旅程。
+当前安装态验证复用 `bun run package:check`：新鲜 tarball、SDK 4、独立消费服务、精确正文和文件目录、预算与取消。受控服务不证明真实空库初始化或 Pi 日用；后者沿 AH-1375 的三机普通入口与实际 provider 验收。
 
 记录本次实际 Library 根、执行命令、结果和未完成边界。清理只限本次自有对象与临时目录，遵循现有系统 Trash 规则；不建立历史证据、版本或新的验证平台。

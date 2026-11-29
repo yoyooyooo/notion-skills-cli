@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun scripts/test.ts",
     "test:unit": "bun run build && bun test ./packages/*/test ./.cursor/skills/verify-ntn-skills/scripts/empty-library.test.ts ./.cursor/skills/verify-ntn-skills/scripts/members-live.test.ts --timeout 30000 --path-ignore-patterns='**/*.node.test.ts'",
-    "test:node": "node node_modules/vitest/vitest.mjs run --config vitest.config.ts && node --test ./.cursor/skills/verify-ntn-skills/scripts/shared-migration-inventory.test.ts",
+    "test:node": "node node_modules/vitest/vitest.mjs run --config vitest.config.ts",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "check": "bun run typecheck && bun run format:check && bun run test && bun run build",

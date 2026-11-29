@@ -62,11 +62,11 @@ bun .cursor/skills/verify-ntn-skills/scripts/control.ts cli --run "$RUN" -- ctl 
 NTN_SMOKE_EVIDENCE_ROOT="$RUN/scratch/installed-package" bun run package:check > "$RUN/evidence/package.json"
 ~~~
 
-它构建实际 archive，并从空的独立安装目录运行同一包的 Node CLI 与 SDK。检查范围见 [安装包消费](../features/portable-export-package-consumption.md)。这是受控 HTTP 验证；真实 Notion、AH-1197/AH-637 的安装与 AH-1198 的 Pi 日用分别执行。OMP/Tern 不进入本轮宿主验收。
+它构建实际 archive，并从空的独立安装目录运行同一包的 Node CLI 与 SDK。检查范围见 [安装包消费](../features/portable-export-package-consumption.md)。这是受控 HTTP 验证；真实 Notion 与 AH-1375 的三机普通安装、实际 Pi 分别执行，服务全窗口计数单列。OMP/Tern 不进入本轮宿主验收。
 
 CI 直接运行 check 和 package-check，不调用 controller。它始终上传实际报告和请求日志，排除 node_modules，保留七天。静态接线由 installed-package-ci.test.ts 验证；实际安装结果来自 package:check。
 
-[只读旧备份 inventory](../scripts/shared-migration-inventory.ts) 仍专门要求 Node 24，只读取显式 catalog、备份 SQLite 和 objects。它用来保全待转换的当前唯一字节，不运行当前导入、授予迁移权限或证明实库已清理。它的旧输出格式单独收敛，不接回正常消费。
+旧载体保全沿本轮已授权的一次性转换执行：精确原身份、唯一 bytes、有效会话引用和未结管理意图全部读回验证后，删除转换器及旧运行入口。仓库不保留旧 Store inspector 或兼容 reader。
 
 ## Skill reference live check
 
