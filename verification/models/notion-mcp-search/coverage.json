@@ -12,12 +12,16 @@
     "packages/core/src/shared-content.ts": "04c158c5b8e915b95cfcd700bc981cb6f8f4e39bc543062702993027b13c6218",
     "packages/core/test/notion-mcp-search.test.ts": "05247c993ca3939767ecdaee8980d0f8c66be12741efdddf76d5712079f0391e",
     "packages/core/test/shared-current-fixture.ts": "6d22c8459b7629a97d44754f68e4cf9e478f3857e04a94950245033f8cb98862",
-    "packages/cli/src/sdk.ts": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c",
+    "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
     "packages/cli/src/commands-content.ts": "3aa1885d65b3930409fbde228dcc2db3c075c6c1a671d3414e98b575577c4b90",
     "packages/core/src/notion-mcp-client.ts": "e30a584dd1e0f73df0f2876170c84d055b7808100c8c0bb374ac8bf380b4ae46",
     "packages/core/test/notion-mcp-client.test.ts": "05d4ec7de65e1b7bd815e89a1a7f89a2ddc7855e1d2a4a409d763269b48e8f1f",
-    "packages/core/test/sdk-mcp-search.node.test.ts": "47748dde31a4355e9ffd394003082ef69680e6fd83d47a03225d534c8232c37f"
+    "packages/core/test/sdk-mcp-search.node.test.ts": "f7246d89039f6a0111a8a0b90fd038dae81337e584e7e1cecffe31fe7236b3e0",
+    "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
+    "packages/cli/src/consumer-service.ts": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77",
+    "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
+    "packages/cli/test/consumer-service-client.node.test.ts": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2"
   },
   "models": {
     "SearchAdmission": {
@@ -76,7 +80,7 @@
       "scope": "Real loopback REST and MCP services, independent private credential store, preflight dispatch ordering, no explicit-token fallback, wrong workspace/entry suppression, positive/empty responses, revoked/replaced grants during query/401 refresh, cancellation and deadline propagation. No product function is mocked."
     },
     {
-      "name": "sdk3_physical_library_scope",
+      "name": "sdk4_physical_library_scope",
       "files": [
         "packages/cli/src/sdk.ts",
         "packages/cli/src/operation-runtime.ts",
@@ -95,6 +99,19 @@
     {
       "kind": "concrete_tests_and_live_acceptance",
       "scope": "Notion indexing/tokenization, Unicode matching, real title/body/nested/supporting results, projection-versus-Git divergence, real OAuth/token use, parser bytes and network lifecycle need concrete/installed/live evidence. Arbitrary concurrency, global permission atomicity and unknown external revocations are not proved by this finite model."
+    },
+    {
+      "kind": "implementation_regression_not_modeled",
+      "name": "ah1370_audit_service_boundary",
+      "files": [
+        "packages/cli/src/consumer-service-client.ts",
+        "packages/cli/src/consumer-service.ts",
+        "packages/cli/src/service-operations.ts",
+        "packages/cli/src/sdk.ts",
+        "packages/cli/test/consumer-service-client.node.test.ts",
+        "packages/core/test/sdk-mcp-search.node.test.ts"
+      ],
+      "scope": "SDK4 hosted content search uses the single IPC2 consumer service with an absolute foreground deadline and client-owned UI presentation. The daemon retains the core source/credential/current-owner fences, authorization flight and actual search. Foreground disconnect does not cancel another search waiter or independent Default preparation. The actual SDK/daemon loopback tests cover successful authorization, two presentations, failed UI, last-waiter departure, late callback, service stop, noninteractive refusal and deadline expiry. SearchAdmission transitions, finite domains, complete rules, configurations and guard mutations remain unchanged; these transport and UI obligations are concrete implementation checks, not a proof of real Notion indexing or fleet adoption."
     }
   ],
   "maintenance": {
@@ -728,5 +745,43 @@
     ],
     "scope": "Hosted search remains explicit remote work executed by the single consumer service. The private service operation retains REST source/credential/epoch/deadline fences and read-only capability; local V never grants search eligibility or a remote coverage claim. SDK4 routing, runtime separation and CLI command adapters replace direct public transport ownership without changing SearchAdmission transitions or any of its 23 case/rule inventories. The controlled SDK MCP fixture starts the actual independent service and keeps cancellation, source-change, exact owner and no-semantic-write checks. This source review does not prove real indexing, natural-model behavior, ordinary machine deployment or global permission atomicity.",
     "evidence_boundary": "A reviewed source inventory is not a passing run receipt or a refinement proof. Model and actual-guard results, service/process tests, installed Pi/provider input, conversion and production fleet acceptance retain separate evidence."
+  },
+  "ah1370_post_audit_review": {
+    "reviewed_from": "fac6b512ed6b294e20713e3ccf623ee08c2012fd",
+    "product_checkpoint": "3fa22bc04ac55fcb65882363aaa95ffda5260f1e",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": "a6dbc9a873ef1ffa7f59477564b3eb11dc73aa028000228b7ed901c4f678b46c",
+        "after": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6"
+      },
+      {
+        "path": "packages/core/test/sdk-mcp-search.node.test.ts",
+        "before": "47748dde31a4355e9ffd394003082ef69680e6fd83d47a03225d534c8232c37f",
+        "after": "f7246d89039f6a0111a8a0b90fd038dae81337e584e7e1cecffe31fe7236b3e0"
+      },
+      {
+        "path": "packages/cli/src/consumer-service-client.ts",
+        "before": null,
+        "after": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1"
+      },
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": null,
+        "after": "e73ebce3d8dc6f07717534308fc28ccde1d92bd58cc9db0a066bc87b5f848f77"
+      },
+      {
+        "path": "packages/cli/src/service-operations.ts",
+        "before": null,
+        "after": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18"
+      },
+      {
+        "path": "packages/cli/test/consumer-service-client.node.test.ts",
+        "before": null,
+        "after": "184da95de9fd3f64775938b937de1dbd80f501cb2c3060454c6337bd968e04e2"
+      }
+    ],
+    "scope": "SDK4 hosted content search uses the single IPC2 consumer service with an absolute foreground deadline and client-owned UI presentation. The daemon retains the core source/credential/current-owner fences, authorization flight and actual search. Foreground disconnect does not cancel another search waiter or independent Default preparation. The actual SDK/daemon loopback tests cover successful authorization, two presentations, failed UI, last-waiter departure, late callback, service stop, noninteractive refusal and deadline expiry. SearchAdmission transitions, finite domains, complete rules, configurations and guard mutations remain unchanged; these transport and UI obligations are concrete implementation checks, not a proof of real Notion indexing or fleet adoption.",
+    "evidence_boundary": "Reviewed exact source hashes do not inherit any earlier passing run. Finite-model receipts, actual guard mutations, controlled real-service tests and final installed/fleet acceptance are separate evidence. This review changes no finite model or expected rule inventory."
   }
 }

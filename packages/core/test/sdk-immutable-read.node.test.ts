@@ -19,6 +19,7 @@ import {
   SkillsError,
 } from "../../cli/src/sdk.ts"
 import { nodeRuntime } from "../../cli/src/runtime.ts"
+import { readResources as readServiceResources } from "../../cli/src/service-operations.ts"
 import { clearCache, locallySelectedScope } from "../src/cache.ts"
 import { property } from "../src/model.ts"
 import { canonicalSharedJson } from "../src/shared-records.ts"
@@ -1506,13 +1507,17 @@ test("public SDK metadata selections survive independent processes and cache cle
 })
 
 test.each([0, 1200])(
-  "two public SDK runtimes share only exact immutable bytes, and creator cancellation preserves the survivor (eligibility delay %i ms)",
+  "two service operation runtimes share only exact immutable bytes, and creator cancellation preserves the survivor (eligibility delay %i ms)",
   async (eligibilityDelayMs) => {
     await setup(
       async ({ source, input, options }) => {
+        // Public cancellation now detaches an IPC waiter. This guard belongs to
+        // the real service operation Scope: an operation deadline can end its
+        // runtime while another admitted operation still needs the same bytes.
+        await (await source.startConsumer(options.env)).close()
         const hold = source.holdNext({ method: "POST", path: recordsPath })
         const creator = new AbortController()
-        const first = readResources(input, {
+        const first = readServiceResources(input, {
           ...options,
           signal: creator.signal,
         })
@@ -1524,7 +1529,7 @@ test.each([0, 1200])(
                 method: "POST",
                 path: `/v1/data_sources/${library.files.data_source_id}/query`,
               })
-        const second = readResources(input, options)
+        const second = readServiceResources(input, options)
         let release: ReturnType<typeof setTimeout> | undefined
         if (eligibility !== undefined) {
           await eligibility.reached
@@ -1557,8 +1562,8 @@ test.each([0, 1200])(
             (row: { body: { start_cursor?: string } }) => row.body.start_cursor ?? null,
           ),
         ).toEqual([null, "offset-0"])
-        // The remaining page is acquired after the creator's public call has closed
-        // its runtime. Merely finishing an already-started response misses this guard.
+        // The remaining page is acquired after the creator's actual operation
+        // Scope has closed. Finishing an already-started response misses this guard.
         expect(BigInt(bodyCalls(source)[1].started_monotonic_ns)).toBeGreaterThan(creatorClosed)
         expect(
           bodyCalls(source).every((row: { terminal: string }) => row.terminal === "finished"),

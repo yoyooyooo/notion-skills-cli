@@ -344,6 +344,20 @@ test("guard mutation classification requires real assertions and rejects runner 
       true,
     ],
     [
+      "vitest-bundled-rejects-assertion",
+      [
+        'Error: promise resolved "{ published: true, …(1) }" instead of rejecting\n    at _Assertion.__VITEST_REJECTS__ (file:///home/runner/work/notion-skills-cli/notion-skills-cli/node_modules/.bun/vitest@5.0.5+792eea3dd72d1db3/node_modules/vitest/dist/chunks/index.aTZaPVhf.js:2480:33)',
+      ],
+      true,
+    ],
+    [
+      "promise-message-from-unrelated-assertion",
+      [
+        'Error: promise resolved "ready" instead of rejecting\n    at OtherAssertion.__VITEST_REJECTS__ (file:///owned/node_modules/vitest/dist/chunks/assert.js:2480:33)',
+      ],
+      false,
+    ],
+    [
       "promise-message-without-runner-stack",
       ['Error: promise resolved "ready" instead of rejecting'],
       false,
@@ -423,7 +437,7 @@ test("immutable runtime mutations require both survivor assertions and an exact 
       assertion_failures: [message, message],
       real_assertions: [0, 1200].map((delay) => ({
         fullName:
-          "two public SDK runtimes share only exact immutable bytes, and creator cancellation preserves the survivor (eligibility delay " +
+          "two service operation runtimes share only exact immutable bytes, and creator cancellation preserves the survivor (eligibility delay " +
           delay +
           " ms)",
         status: "failed",

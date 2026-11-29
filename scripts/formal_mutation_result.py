@@ -15,7 +15,7 @@ ASSERTION = re.compile(
 TIMEOUT = re.compile(r"(?im)^\s*(?:\^ this test timed out\b|HARNESS TIMEOUT\b)")
 VITEST_PROMISE_ASSERTION = re.compile(
     r"\AError: promise (?:resolved|rejected) [^\n]+ instead of (?:rejecting|resolving)\n"
-    r"\s+at Assertion\.__VITEST_(?:REJECTS|RESOLVES)__ \(file://[^\n]+/vitest/dist/[^\n]+\)"
+    r"\s+at _?Assertion\.__VITEST_(?:REJECTS|RESOLVES)__ \(file://[^\n]+/vitest/dist/[^\n]+\)"
 )
 
 
@@ -42,11 +42,11 @@ def failed_assertion(result):
 
 
 def immutable_runtime_scope_failures(result):
-    """Both surviving SDK readers must fail on their creator's closed runtime."""
+    """Both surviving service-operation readers must fail on their creator's closed runtime."""
     if not failed_assertion(result):
         return None
     assertions = getattr(result, "real_assertions", [])
-    title = ("two public SDK runtimes share only exact immutable bytes, and creator "
+    title = ("two service operation runtimes share only exact immutable bytes, and creator "
              "cancellation preserves the survivor (eligibility delay {} ms)")
     expected = {title.format(delay) for delay in [0, 1200]}
     if len(assertions) != 2 or {a["fullName"] for a in assertions} != expected:
