@@ -254,17 +254,33 @@ test("current Source candidate caches participate in the shared capacity and rec
     )
     const preview = await run(directory, previewCacheReclamation())
     expect(preview.candidates.map((row) => row.key)).toEqual([address])
-    const reclaimed = await run(directory, reclaimCache({ planId: preview.plan_id }))
-    expect(reclaimed.reclaimed).toEqual([address])
-    expect(reclaimed.archive?.trash_confirmed).toBe(true)
+    const reclaimed = await run(
+      directory,
+      reclaimCache({ planId: preview.plan_id }).pipe(Effect.result),
+    )
+    if (process.platform === "darwin") {
+      expect(reclaimed).toMatchObject({
+        _tag: "Success",
+        success: { reclaimed: [address], archive: { trash_confirmed: true } },
+      })
+    } else {
+      expect(reclaimed).toMatchObject({
+        _tag: "Failure",
+        failure: { code: "RETENTION_UNAVAILABLE" },
+      })
+    }
+    const otherLibrary = "00000000-0000-4000-8000-000000000003"
+    const otherAddress = sourceMemberCacheKey(scope, otherLibrary)
     await run(
       directory,
       Effect.gen(function* () {
         const store = yield* Store
-        expect(yield* store.readJson(address, Schema.Unknown)).toBeUndefined()
+        expect(yield* store.readJson(address, Schema.Unknown)).toEqual(
+          process.platform === "darwin" ? undefined : candidates,
+        )
         expect(yield* store.readJson(journal, Schema.Unknown)).toEqual(pending)
-        yield* store.writeJson(address, candidates)
-        expect(yield* store.readJson(address, Schema.Unknown)).toBeUndefined()
+        yield* store.writeJson(otherAddress, { ...candidates, library_id: otherLibrary })
+        expect(yield* store.readJson(otherAddress, Schema.Unknown)).toBeUndefined()
       }),
     )
   }))
