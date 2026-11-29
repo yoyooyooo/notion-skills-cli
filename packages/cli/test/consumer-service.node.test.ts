@@ -163,6 +163,37 @@ test("one service installs complete Defaults, keeps zero-change storage stable a
     expect(reports).toHaveLength(1)
     expect(property(reports[0]).total_requests).toBe(0)
     await sdk.listSkill(result.entries[0]!.manifest.snapshot_id, c.options)
+    const fixedEntry = fileRef(
+      result.entries[0]!.id,
+      result.entries[0]!.manifest.entrypoint,
+      result.entries[0]!.manifest.snapshot_id,
+    )
+    const fixedResource = fileRef(
+      result.entries[0]!.id,
+      supporting.path,
+      result.entries[0]!.manifest.snapshot_id,
+    )
+    const resolutionReports: unknown[] = []
+    for (const offline of [undefined, true]) {
+      const options = {
+        ...c.options,
+        offline,
+        onRequestMetrics: (metrics: unknown) => resolutionReports.push(metrics),
+      }
+      expect(
+        await sdk.resolveReference(supporting.path, { ...options, from: fixedEntry }),
+      ).toMatchObject({
+        version: 1,
+        from: fixedEntry,
+        ref: fixedResource,
+        effects: { version: 1, remote_writes: "none", author_content: "unchanged" },
+      })
+      expect(
+        await sdk.resolveReference("../SKILL.md", { ...options, from: fixedResource }),
+      ).toMatchObject({ from: fixedResource, ref: fixedEntry })
+    }
+    expect(resolutionReports).toHaveLength(4)
+    for (const report of resolutionReports) expect(property(report).total_requests).toBe(0)
     expect(
       await sdk.consume(
         {
