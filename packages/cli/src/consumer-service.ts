@@ -1,6 +1,5 @@
 import { selectedArtifactReferences } from "./consumer-handoff.ts"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { DatabaseSync } from "node:sqlite"
 import { createHash, randomUUID } from "node:crypto"
 import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
@@ -155,6 +154,7 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
   const environment: ServiceEnvironment = { ...env }
   await mkdir(paths.serviceRoot, { recursive: true, mode: 0o700 })
   let configuration = await readConsumerServiceConfiguration(environment)
+  const { DatabaseSync } = await import("node:sqlite")
   const lifetime = new DatabaseSync(join(paths.serviceRoot, "owner.sqlite"))
   try {
     lifetime.exec(

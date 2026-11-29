@@ -31,6 +31,7 @@ async function invoke(args: string[], devRoot?: string, cwd = root, path = proce
 test("npm entry is the default, and an explicit invalid development root never falls back", async () => {
   const normal = await invoke(["--version"])
   expect(normal.exit, normal.stderr).toBe(0)
+  expect(normal.stderr).toBe("")
   expect(normal.stdout.trim()).toBe(`ntn-skills v${manifest.version}`)
   for (const path of ["", "relative/source", "/absent/ntn-skill-checkout"]) {
     const result = await invoke(["--version"], path)
@@ -46,6 +47,7 @@ test("npm entry is the default, and an explicit invalid development root never f
 test("npm mode needs no Bun and an unavailable explicit source runtime does not fall back", async () => {
   const normal = await invoke(["--version"], undefined, root, "/no-executables")
   expect(normal.exit, normal.stderr).toBe(0)
+  expect(normal.stderr).toBe("")
   const source = await invoke(["--version"], root, root, "/no-executables")
   expect(source.exit).toBe(1)
   expect(JSON.parse(source.stderr)).toMatchObject({

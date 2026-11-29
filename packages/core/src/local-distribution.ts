@@ -17,8 +17,9 @@ import {
   fsyncSync,
 } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve, relative, sep } from "node:path"
+import { createRequire } from "node:module"
 import { spawn, spawnSync } from "node:child_process"
-import { DatabaseSync } from "node:sqlite"
+import type { DatabaseSync } from "node:sqlite"
 import { Schema } from "effect"
 import {
   artifactFileKey,
@@ -119,6 +120,7 @@ const validId = (id: string) => /^s_[a-f0-9]{64}$/u.test(id)
 const missing = (error: unknown) => property(error).code === "ENOENT"
 const currentFormat = 1
 const DAY = 24 * 60 * 60 * 1000
+const requireBuiltin = createRequire(import.meta.url)
 
 function bindingKey(binding: DistributionBinding): string {
   if (
@@ -428,6 +430,7 @@ function distributionTransaction<T>(
   const databasePath = join(root, "distribution.sqlite")
   if (!write && !existsSync(databasePath)) return action(undefined)
   if (write) mkdirSync(root, { recursive: true, mode: 0o700 })
+  const { DatabaseSync }: typeof import("node:sqlite") = requireBuiltin("node:sqlite")
   const database = new DatabaseSync(databasePath, { readOnly: !write })
   try {
     database.exec("PRAGMA busy_timeout=10000")
@@ -1305,6 +1308,7 @@ export function createLocalDistribution(options: { readonly root: string }) {
         let unknownManagement = false
         const management = join(root, "state.sqlite")
         if (existsSync(management)) {
+          const { DatabaseSync }: typeof import("node:sqlite") = requireBuiltin("node:sqlite")
           const db = new DatabaseSync(management, { readOnly: true })
           try {
             const rows = db

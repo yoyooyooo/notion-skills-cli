@@ -732,6 +732,10 @@ test("a killed owner releases the OS lock and a new service reuses the same inst
     await sdk.serviceSync({ library: c.library.library_id }, c.options)
     const initial = await sdk.readLocalView(c.options)
     const packages = await readdir(join(c.options.env.NTN_SKILLS_HOME, "packages"))
+    const { runConsumerService } = await import("../src/consumer-service.ts")
+    await expect(runConsumerService(c.options.env)).rejects.toMatchObject({
+      code: "SERVICE_ALREADY_RUNNING",
+    })
     process.kill(c.service.pid, "SIGKILL")
     const deadline = Date.now() + 5000
     while (!c.service.stopped && Date.now() < deadline)

@@ -747,6 +747,7 @@ test("bundled skills are discoverable offline without installing or creating app
   const options = { root, inaccessible: true, traceOnline: true }
   const listed = await invoke(["skills", "list", "--json"], options)
   expect(listed.exit).toBe(0)
+  expect(listed.stderr).toBe("")
   expect(listed.onlineCalled).toBe(false)
   const skills = JSON.parse(listed.stdout).skills
   expect(skills.map((skill: { name: string }) => skill.name)).toEqual([
@@ -761,6 +762,7 @@ test("bundled skills are discoverable offline without installing or creating app
   for (const args of [["skills"], ["skills", "list"], ["skills", "--json"]]) {
     const result = await invoke(args, options)
     expect(result.exit).toBe(0)
+    expect(result.stderr).toBe("")
     expect(result.onlineCalled).toBe(false)
     for (const skill of skills) expect(result.stdout).toContain(skill.name)
   }
@@ -773,14 +775,17 @@ test("bundled get returns exact Markdown, complete supporting files and real pac
   for (const name of ["ntn-skills", "ntn-skills-maintain", "ntn-skills-sync"]) {
     const pathResult = await invoke(["skills", "path", name], options)
     expect(pathResult.exit).toBe(0)
+    expect(pathResult.stderr).toBe("")
     expect(pathResult.onlineCalled).toBe(false)
     const directory = pathResult.stdout.trim()
     const expected = await readFile(join(directory, "SKILL.md"), "utf8")
     const read = await invoke(["skills", "get", name], options)
     expect(read.exit).toBe(0)
+    expect(read.stderr).toBe("")
     expect(read.onlineCalled).toBe(false)
     expect(read.stdout).toBe(expected)
     const json = await invoke(["skills", "get", name, "--json"], options)
+    expect(json.stderr).toBe("")
     expect(JSON.parse(json.stdout)).toMatchObject({
       source: "builtin",
       path: "SKILL.md",
@@ -788,6 +793,7 @@ test("bundled get returns exact Markdown, complete supporting files and real pac
     })
     const full = await invoke(["skills", "get", name, "--full", "--json"], options)
     expect(full.exit).toBe(0)
+    expect(full.stderr).toBe("")
     expect(full.onlineCalled).toBe(false)
     const files = JSON.parse(full.stdout).files
     expect(files.length).toBeGreaterThan(1)

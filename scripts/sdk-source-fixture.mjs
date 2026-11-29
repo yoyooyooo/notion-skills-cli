@@ -80,9 +80,13 @@ export async function stageSdkManagerTools(directory, selected) {
  * running owned HTTP backend; every consumer still starts with its own Store. */
 export function materializationServiceFacts(sample, gitUrl, initial) {
   assert.ok(
-    ["legacy-members", "source-only", "legacy-source", "manifest-growth", "native-root"].includes(
-      initial,
-    ),
+    [
+      "unprepared-members",
+      "source-only",
+      "unprepared-source",
+      "manifest-growth",
+      "native-root",
+    ].includes(initial),
   )
   const original = sample.source_materialization
   assert.equal(original?.version, 1, "Generate the fixture with --materialization")
@@ -164,7 +168,7 @@ export function materializationServiceFacts(sample, gitUrl, initial) {
   }
   const revision = hash(canonicalJson(plan))
   const contributions =
-    initial === "source-only" || initial === "legacy-source"
+    initial === "source-only" || initial === "unprepared-source"
       ? []
       : (initial === "manifest-growth" ? [root] : members)
           .map(contribution)
@@ -192,9 +196,9 @@ export function materializationServiceFacts(sample, gitUrl, initial) {
     Ref: "main",
     Selection: canonicalJson({ roots: ["skills"], include: [], exclude: [], mapping: {} }),
     Options: "{}",
-    Contributions: initial === "legacy-source" ? "" : canonicalJson(contributions),
-    Content: initial === "legacy-source" ? "" : canonicalJson({ version: 1, plan }),
-    "Last Revision": initial === "legacy-source" ? original.commit : revision,
+    Contributions: initial === "unprepared-source" ? "" : canonicalJson(contributions),
+    Content: initial === "unprepared-source" ? "" : canonicalJson({ version: 1, plan }),
+    "Last Revision": initial === "unprepared-source" ? original.commit : revision,
     Operation: "",
   }
   for (const [name, value] of Object.entries(texts))
@@ -203,7 +207,7 @@ export function materializationServiceFacts(sample, gitUrl, initial) {
   for (const [name, value] of [
     ["Provider", "git"],
     ["Policy", "manual"],
-    ["Status", initial === "legacy-source" ? "applied" : "ready"],
+    ["Status", initial === "unprepared-source" ? "applied" : "ready"],
   ])
     set(source, library.sources, name, "select", { name: value })
   set(source, library.sources, "Enabled", "checkbox", true)
@@ -1353,15 +1357,20 @@ export async function startSdkSourceFixture(sample, ledgerPath, options = {}) {
       if (closing) return closing
       discardPending()
       closing = (async () => {
-        await Promise.all([...consumers.values()].map(async (item) => (await item).close()))
+        const consumersClosed = await Promise.allSettled(
+          [...consumers.values()].map(async (item) => (await item).close()),
+        )
         const settled = [...active].map((record) => record.complete.promise)
         for (const record of active) record.next?.release.resolve()
         const stopped = new Promise((resolve, reject) =>
           server.close((error) => (error ? reject(error) : resolve())),
         )
         server.closeAllConnections()
-        await stopped
-        await Promise.all(settled)
+        const requestsClosed = await Promise.allSettled([stopped, ...settled])
+        const failed = [...consumersClosed, ...requestsClosed].find(
+          (result) => result.status === "rejected",
+        )
+        if (failed) throw failed.reason
         assert.equal(active.size, 0, "Every started HTTP request must close")
       })()
       return closing
