@@ -39,7 +39,7 @@ function measuredOutput<A extends object>(value: A, enabled: boolean, startedAt:
     return {
       ...value,
       elapsed_ms: (yield* Clock.currentTimeMillis) - startedAt,
-      request_metrics: yield* commandMetrics,
+      request_metrics: yield* commandMetrics(true),
     }
   })
 }

@@ -78,7 +78,7 @@ const program = Command.runWith(root, { version, renderErrors: false })(args).pi
           ? error.details
           : parseErrors.map((e) => ({ code: e._tag, message: e.message }))
       const stdio = yield* Stdio.Stdio
-      const metrics = yield* commandMetrics
+      const metrics = yield* commandMetrics(args.includes("--metrics"))
       yield* Stream.make(
         JSON.stringify({
           ok: false,

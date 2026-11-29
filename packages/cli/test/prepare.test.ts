@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
@@ -8,6 +8,7 @@ import { decode, type Snapshot } from "../../core/src/model.ts"
 import { PrepareIncompleteSchema, PrepareReadySchema } from "../../core/src/graph-prepare-model.ts"
 import { ConsumeReadySchema } from "../../core/src/consumer-model.ts"
 import { fileRef } from "../../core/src/ref.ts"
+import { selectionSnapshotIdentityInput } from "../../core/src/snapshot-identity.ts"
 import { trashPath } from "../../core/src/local-locks.ts"
 import { createHttpProbe } from "./http-probe.ts"
 
@@ -51,7 +52,7 @@ afterAll(async () => {
 })
 
 async function fixture(options: { main?: string } = {}) {
-  const root = await mkdtemp(join(evidence ?? tmpdir(), "ntn-prepare-consumer-"))
+  const root = await realpath(await mkdtemp(join(evidence ?? tmpdir(), "ntn-prepare-consumer-")))
   temporary.push(root)
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -60,6 +61,7 @@ async function fixture(options: { main?: string } = {}) {
     NOTION_API_BASE_URL: http.origin,
     HOME: join(root, "home"),
     NTN_SKILLS_HOME: join(root, "state"),
+    NTN_SKILLS_SCHEDULER_ROOT: join(root, "scheduler"),
     NTN_SKILLS_CONFIG_HOME: join(root, "config"),
     NTN_SKILLS_CACHE_HOME: join(root, "cache"),
     XDG_STATE_HOME: join(root, "xdg-state"),
@@ -76,32 +78,39 @@ async function fixture(options: { main?: string } = {}) {
     const id = `skill://${name}?library=bca052c3-72f0-5d5c-a168-ba971a4b33ba`
     const body = instruction(name)
     const version = hash(body)
+    const record: Snapshot["record"] = {
+      id,
+      kind: "skill",
+      name,
+      alias: name,
+      description: `Description ${name}`,
+      enabled: true,
+      default_context: false,
+      entrypoint: "SKILL.md",
+      ref: fileRef(id, "SKILL.md"),
+      locator: {
+        type: "shared_skill",
+        library_id: "bca052c3-72f0-5d5c-a168-ba971a4b33ba",
+        skill_id: name,
+        page_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        database_id: "00000000-0000-4000-8000-000000000010",
+        data_source_id: "00000000-0000-4000-8000-000000000011",
+      },
+    }
     return {
       scope,
-      snapshot_id: `s_${hash(JSON.stringify([scope, id, version]))}`,
+      snapshot_id: `s_${hash(selectionSnapshotIdentityInput({ scope, record, version_id: version }))}`,
       version_id: version,
       created_at: 1000,
-      record: {
-        id,
-        kind: "skill",
-        name,
-        alias: name,
-        description: `Description ${name}`,
-        enabled: true,
-        default_context: false,
-        entrypoint: "SKILL.md",
-        ref: fileRef(id, "SKILL.md"),
-        locator: {
-          type: "shared_skill",
-          library_id: "bca052c3-72f0-5d5c-a168-ba971a4b33ba",
-          skill_id: name,
-          page_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-          database_id: "00000000-0000-4000-8000-000000000010",
-          data_source_id: "00000000-0000-4000-8000-000000000011",
-        },
-      },
+      record,
       entrypoint: "SKILL.md",
-      files: [{ path: "SKILL.md", bytes: Buffer.byteLength(body), sha256: hash(body) }],
+      files: [
+        {
+          path: "SKILL.md",
+          bytes: Buffer.byteLength(body),
+          sha256: hash(body),
+        },
+      ],
       required: [],
       members: [],
     }
@@ -126,7 +135,11 @@ async function fixture(options: { main?: string } = {}) {
           "SKILL.md",
           `s_${"f".repeat(64)}`,
         ),
-        metadata: { name: "missing", kind: "skill", description: "Missing controlled dependency" },
+        metadata: {
+          name: "missing",
+          kind: "skill",
+          description: "Missing controlled dependency",
+        },
       },
     ],
   }
@@ -134,6 +147,7 @@ async function fixture(options: { main?: string } = {}) {
 import * as NodeServices from ${JSON.stringify(import.meta.resolve("@effect/platform-node/NodeServices"))};
 import {Effect,Layer} from ${JSON.stringify(import.meta.resolve("effect"))};
 import {Store,StoreLive} from ${JSON.stringify(core + "store.ts")};
+import {artifactFileKey,artifactManifestKey} from ${JSON.stringify(core + "artifact-files.ts")};
 const snapshots=${JSON.stringify(snapshots)};
 const bodies=${JSON.stringify(Object.fromEntries(snapshots.map((snapshot) => [snapshot.record.name, instruction(snapshot.record.name)])))};
 await Effect.runPromise(Effect.scoped(Effect.gen(function*(){
@@ -141,8 +155,8 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function*(){
   yield* store.writeJson(${JSON.stringify(`cache/identities/${hash(JSON.stringify([hash(token), "", http.origin]))}.json`)},{scope:${JSON.stringify(scope)}});
   for(const snapshot of snapshots){
     const body=bodies[snapshot.record.name];
-    yield* store.writeBytes('objects/'+snapshot.files[0].sha256,new TextEncoder().encode(body));
-    yield* store.writeJson('snapshots/'+snapshot.snapshot_id+'.json',snapshot);
+    yield* store.writeBytes(artifactFileKey(snapshot.snapshot_id,snapshot.entrypoint),new TextEncoder().encode(body),{mode:0o444});
+    yield* store.writeJson(artifactManifestKey(snapshot.snapshot_id),snapshot);
   }
 })).pipe(Effect.provide(StoreLive.pipe(Layer.provideMerge(NodeServices.layer)))));
 console.log(JSON.stringify({seeded:snapshots.length,scope:${JSON.stringify(scope)}}));
@@ -184,13 +198,18 @@ console.log(JSON.stringify({seeded:snapshots.length,scope:${JSON.stringify(scope
     expect(result.http_calls).toBe(0)
     return result
   }
-  return { root, snapshots, invoke, ref: (index: number) => relation(snapshots[index]!).ref }
+  return {
+    root,
+    snapshots,
+    invoke,
+    ref: (index: number) => relation(snapshots[index]!).ref,
+  }
 }
 
 test("SC25 use returns one complete root/Requires closure without loading optional bodies", async () => {
   const f = await fixture()
   const used = await f.invoke(["use", f.ref(0), "--offline", "--json"])
-  expect(used.exit).toBe(0)
+  expect(used.exit, used.stdout + used.stderr).toBe(0)
   const ready = decode(ConsumeReadySchema, JSON.parse(used.stdout))
   expect(ready.effects).toEqual({
     version: 1,
@@ -210,14 +229,14 @@ test("SC25 use returns one complete root/Requires closure without loading option
   expect(ready.delivery.status).toBe("not_observed")
   expect(ready.activation.status).toBe("not_evaluated")
   const compact = await f.invoke(["use", f.ref(0), "--offline"])
-  expect(compact.exit).toBe(0)
+  expect(compact.exit, compact.stdout + compact.stderr).toBe(0)
   expect(compact.stdout).toStartWith("Effects: no remote writes.\n")
   expect(compact.stdout.match(/Exact prepared instruction a\./g)).toHaveLength(1)
   expect(compact.stdout.match(/Exact prepared instruction b\./g)).toHaveLength(1)
   expect(compact.stdout).not.toContain("Exact prepared instruction optional")
   expect(compact.stdout).not.toContain("manifest_sha256")
   const missing = await f.invoke(["use", f.ref(3), "--offline", "--json"])
-  expect(missing.exit).toBe(1)
+  expect(missing.exit, missing.stdout + missing.stderr).toBe(1)
   expect(JSON.parse(missing.stdout).ok).toBe(false)
   expect(JSON.parse(missing.stdout).error.details.effects).toEqual(ready.effects)
   for (const args of [
@@ -226,7 +245,7 @@ test("SC25 use returns one complete root/Requires closure without loading option
     ["use", f.ref(0), "--metrics"],
   ]) {
     const invalid = await f.invoke(args)
-    expect(invalid.exit).toBe(2)
+    expect(invalid.exit, invalid.stdout + invalid.stderr).toBe(2)
     expect(JSON.parse(invalid.stdout).error.code).toBe("INVALID_ARGUMENT")
   }
 })
@@ -234,20 +253,20 @@ test("SC25 use returns one complete root/Requires closure without loading option
 test("SC25 read --json preserves inspect-only behavior and rejects --raw conflicts", async () => {
   const f = await fixture()
   const inspected = await f.invoke(["read", f.ref(3), "--offline", "--json"])
-  expect(inspected.exit).toBe(0)
+  expect(inspected.exit, inspected.stdout + inspected.stderr).toBe(0)
   expect(JSON.parse(inspected.stdout).effects.remote_writes).toBe("none")
   expect(JSON.parse(inspected.stdout).content).toBe(
     "# broken\nExact prepared instruction broken.\n",
   )
   const invalid = await f.invoke(["read", f.ref(0), "--json", "--raw"])
-  expect(invalid.exit).toBe(2)
+  expect(invalid.exit, invalid.stdout + invalid.stderr).toBe(2)
   expect(JSON.parse(invalid.stdout).error.code).toBe("INVALID_ARGUMENT")
 })
 
 test("SC25 list exposes bounded metadata pagination and explicit JSON in the offline schema", async () => {
   const f = await fixture()
   const schema = await f.invoke(["schema", "list"])
-  expect(schema.exit).toBe(0)
+  expect(schema.exit, schema.stdout + schema.stderr).toBe(0)
   const names = JSON.parse(schema.stdout).schema.parameters.map(
     (parameter: { name: string }) => parameter.name,
   )
@@ -257,14 +276,17 @@ test("SC25 list exposes bounded metadata pagination and explicit JSON in the off
 test("prepare help/schema are offline and expose actual parser defaults and bounds", async () => {
   const f = await fixture()
   const help = await f.invoke(["ctl", "prepare", "--help"])
-  expect(help.exit).toBe(0)
+  expect(help.exit, help.stdout + help.stderr).toBe(0)
   expect(help.stdout).toContain("--session-bindings")
   expect(help.stdout).toContain("--max-context-bytes")
   expect(help.stdout).not.toContain("--read-only")
   const schema = await f.invoke(["schema", "ctl", "prepare"])
-  expect(schema.exit).toBe(0)
-  const parameters: Array<{ name: string; min_occurrences: number; default?: unknown }> =
-    JSON.parse(schema.stdout).schema.parameters
+  expect(schema.exit, schema.stdout + schema.stderr).toBe(0)
+  const parameters: Array<{
+    name: string
+    min_occurrences: number
+    default?: unknown
+  }> = JSON.parse(schema.stdout).schema.parameters
   expect(parameters.find((parameter) => parameter.name === "root")?.min_occurrences).toBe(1)
   expect(parameters.find((parameter) => parameter.name === "purpose")?.default).toBe("use")
   expect(parameters.some((parameter) => parameter.name === "read-only")).toBe(false)
@@ -275,7 +297,7 @@ test("prepare help/schema are offline and expose actual parser defaults and boun
     ["ctl", "prepare", f.ref(0), "--refresh", "--offline"],
   ]) {
     const invalid = await f.invoke(args)
-    expect(invalid.exit).toBe(2)
+    expect(invalid.exit, invalid.stdout + invalid.stderr).toBe(2)
     expect(JSON.parse(invalid.stdout).ok).toBe(false)
   }
 })
@@ -299,7 +321,7 @@ test("retired consumer flags and the root prepare alias are rejected without HTT
     ],
   ]) {
     const invalid = await f.invoke(args)
-    expect(invalid.exit).toBe(2)
+    expect(invalid.exit, invalid.stdout + invalid.stderr).toBe(2)
     const output = JSON.parse(invalid.stdout)
     expect(output.ok).toBe(false)
     expect(output.error.code).toBe("INVALID_ARGUMENT")
@@ -309,7 +331,7 @@ test("retired consumer flags and the root prepare alias are rejected without HTT
 test("Node packaged CLI consumes exact SQLite pins, full use closure, inspect boundary and stable session bindings", async () => {
   const f = await fixture()
   const used = await f.invoke(["ctl", "prepare", f.ref(0), "--offline"])
-  expect(used.exit).toBe(0)
+  expect(used.exit, used.stdout + used.stderr).toBe(0)
   const ready = decode(PrepareReadySchema, JSON.parse(used.stdout))
   expect(ready.status).toBe("ready")
   expect(ready.effects?.remote_writes).toBe("none")
@@ -322,7 +344,7 @@ test("Node packaged CLI consumes exact SQLite pins, full use closure, inspect bo
   expect(ready.nodes.find((node) => node.id === f.snapshots[2]!.record.id)?.state).toBe("known")
   expect(ready.usage.context_bytes).toBe(Buffer.byteLength(used.stdout.trimEnd()))
   const repeated = await f.invoke(["ctl", "prepare", f.ref(0), "--offline"])
-  expect(repeated.exit).toBe(0)
+  expect(repeated.exit, repeated.stdout + repeated.stderr).toBe(0)
   expect(decode(PrepareReadySchema, JSON.parse(repeated.stdout)).graph_lock).toEqual(
     ready.graph_lock,
   )
@@ -348,7 +370,7 @@ test("Node packaged CLI consumes exact SQLite pins, full use closure, inspect bo
     bindings,
     "--offline",
   ])
-  expect(extended.exit).toBe(0)
+  expect(extended.exit, extended.stdout + extended.stderr).toBe(0)
   expect(decode(PrepareReadySchema, JSON.parse(extended.stdout)).session_bindings).toEqual(
     ready.session_bindings,
   )
@@ -357,13 +379,13 @@ test("Node packaged CLI consumes exact SQLite pins, full use closure, inspect bo
 test("Node CLI reports a missing required pin or context exhaustion as nonready without a graph lock", async () => {
   const f = await fixture()
   const inspect = await f.invoke(["ctl", "prepare", f.ref(3), "--purpose", "inspect", "--offline"])
-  expect(inspect.exit).toBe(0)
+  expect(inspect.exit, inspect.stdout + inspect.stderr).toBe(0)
   for (const args of [
     ["ctl", "prepare", f.ref(3), "--offline"],
     ["ctl", "prepare", f.ref(0), "--offline", "--max-context-bytes", "100"],
   ]) {
     const result = await f.invoke(args)
-    expect(result.exit).toBe(1)
+    expect(result.exit, result.stdout + result.stderr).toBe(1)
     expect(result.stdout.trim().split("\n")).toHaveLength(1)
     const output = JSON.parse(result.stdout)
     expect(output.ok).toBe(false)
@@ -378,13 +400,13 @@ test("public prepare, read and snapshot export preserve the same BOM and CRLF by
   const body = "\uFEFF# a\r\nPreserve UTF-8 BOM, CRLF and 雪 exactly.\r\n"
   const f = await fixture({ main: body })
   const prepared = await f.invoke(["ctl", "prepare", f.ref(0), "--purpose", "inspect", "--offline"])
-  expect(prepared.exit).toBe(0)
+  expect(prepared.exit, prepared.stdout + prepared.stderr).toBe(0)
   const ready = decode(PrepareReadySchema, JSON.parse(prepared.stdout))
   const node = ready.nodes.find((node) => node.state === "prepared")
   expect(node?.state).toBe("prepared")
   if (node?.state !== "prepared") throw new Error("Expected the full prepared root")
   const read = await f.invoke(["read", node.ref, "--offline"])
-  expect(read.exit).toBe(0)
+  expect(read.exit, read.stdout + read.stderr).toBe(0)
   const exported = await f.invoke([
     "export",
     node.binding.snapshot_id,
@@ -393,7 +415,7 @@ test("public prepare, read and snapshot export preserve the same BOM and CRLF by
     "--output",
     join(f.root, "snapshot-export"),
   ])
-  expect(exported.exit).toBe(0)
+  expect(exported.exit, exported.stdout + exported.stderr).toBe(0)
   const output = JSON.parse(exported.stdout)
   const bytes = await readFile(join(output.output, output.main_path))
   expect(node.content).toBe(body)

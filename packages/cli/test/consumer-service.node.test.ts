@@ -1,23 +1,45 @@
-import { mkdtemp, realpath, readFile, readlink, readdir, mkdir, writeFile } from "node:fs/promises"
+import {
+  mkdtemp,
+  realpath,
+  readFile,
+  readlink,
+  readdir,
+  mkdir,
+  stat,
+  writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { property } from "../../core/src/model.ts"
 import { fileRef } from "../../core/src/ref.ts"
 import { skillIdentity } from "../../core/src/shared-content.ts"
 import { nativeGraphFixture } from "../../core/test/graph-prepare-live-fixture.ts"
 import { librarySchemaResponse } from "../../core/test/library-schema-fixture.ts"
+import { currentLibrary, currentSnapshotFixture } from "../../core/test/shared-current-fixture.ts"
 import * as sdk from "../src/sdk.ts"
 
 const { startSdkSourceFixture } = await import(
   new URL("../../../scripts/sdk-source-fixture.mjs", import.meta.url).href
 )
-async function sample(defaultContext = true, concurrency = 2) {
+const lazyPath = "scripts/read-only.sh"
+const lazyBytes = new TextEncoder().encode("#!/bin/sh\nprintf 'service-owned immutable bytes\\n'\n")
+const lazyHash = createHash("sha256").update(lazyBytes).digest("hex")
+async function sample(defaultContext = true, concurrency = 2, lazy = false) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "ntn-service-"))
-  const f = nativeGraphFixture({ width: 1, filesPerSkill: 1 }),
+  const current = lazy ? currentSnapshotFixture({ fileCount: 1 }) : undefined
+  if (current) await current.resource(0, lazyPath, lazyBytes, "100755")
+  const f = current
+      ? {
+          descriptor: currentLibrary,
+          pages: [current.main],
+          files: current.files,
+          bodies: current.bodies,
+        }
+      : nativeGraphFixture({ width: 1, filesPerSkill: 1 }),
     library = f.descriptor
-  property(property(f.pages[0]).properties).default = {
+  property(property(f.pages[0]).properties)[current ? "Default Context" : "default"] = {
     id: "default",
     type: "checkbox",
     checkbox: defaultContext,
@@ -29,7 +51,7 @@ async function sample(defaultContext = true, concurrency = 2) {
         main: structuredClone(f.pages[0]),
         skills: structuredClone(f.pages),
         files: structuredClone(f.files),
-        records: [],
+        records: current ? structuredClone([...current.records.values()]) : [],
         sources: [],
         bodies: Object.fromEntries(f.bodies),
         root: librarySchemaResponse("v1/pages/" + library.library_id, library),
@@ -69,7 +91,7 @@ async function sample(defaultContext = true, concurrency = 2) {
     { mode: 0o600 },
   )
   const service = await source.startConsumer(env)
-  const target = fileRef(skillIdentity(library.library_id, "a"), "SKILL.md")
+  const target = fileRef(skillIdentity(library.library_id, lazy ? "demo" : "a"), "SKILL.md")
   return { root, f, source, options, library, service, target }
 }
 const ready = (value: sdk.ConsumeResult) => {
@@ -124,15 +146,36 @@ test("one service installs complete Defaults, keeps zero-change storage stable a
     )!
     const resource = await sdk.readSkill(
       fileRef(result.entries[0]!.id, supporting.path, result.entries[0]!.manifest.snapshot_id),
-      { ...c.options, offline: true, local: true },
+      { ...c.options, local: true },
     )
     expect(resource.local.directory).toBe(result.entries[0]!.local.directory)
+    const reports: unknown[] = []
+    const fixedResources = await sdk.readResources(
+      {
+        version: sdk.RESOURCE_READ_CONTRACT_VERSION,
+        refs: [
+          fileRef(result.entries[0]!.id, supporting.path, result.entries[0]!.manifest.snapshot_id),
+        ],
+      },
+      { ...c.options, onRequestMetrics: (metrics) => reports.push(metrics) },
+    )
+    expect(fixedResources.status).toBe("ready")
+    expect(reports).toHaveLength(1)
+    expect(property(reports[0]).total_requests).toBe(0)
+    await sdk.listSkill(result.entries[0]!.manifest.snapshot_id, c.options)
     expect(
       await sdk.consume(
-        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        {
+          version: sdk.CONSUMER_CONTRACT_VERSION,
+          targets: [c.target],
+          purpose: "use",
+        },
         c.options,
       ),
-    ).toMatchObject({ status: "failed", error: { code: "SERVICE_UNAVAILABLE" } })
+    ).toMatchObject({
+      status: "failed",
+      error: { code: "SERVICE_UNAVAILABLE" },
+    })
     expect(c.source.requests).toHaveLength(beforeOffline)
     expect(c.source.unexpected).toEqual([])
   } finally {
@@ -146,7 +189,11 @@ test("an entry-ready non-Default becomes a new complete Default without changing
     const consumer = { instance_id: "test_" + randomUUID(), pid: process.pid }
     const before = ready(
       await sdk.consume(
-        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        {
+          version: sdk.CONSUMER_CONTRACT_VERSION,
+          targets: [c.target],
+          purpose: "use",
+        },
         { ...c.options, consumer },
       ),
     )
@@ -155,7 +202,11 @@ test("an entry-ready non-Default becomes a new complete Default without changing
     await sdk.commitLocalSelection(before.local_reservation!, c.options)
     for (const page of [c.source.notion.main, ...c.source.notion.skills])
       if (page.id === c.f.pages[0]!.id)
-        property(page.properties).default = { id: "default", type: "checkbox", checkbox: true }
+        property(page.properties).default = {
+          id: "default",
+          type: "checkbox",
+          checkbox: true,
+        }
     await sdk.serviceSync({ library: c.library.library_id }, c.options)
     const view = await sdk.readLocalView(c.options)
     expect(view.failed).toEqual([])
@@ -194,7 +245,11 @@ test("cancellation while reading the local credential fingerprint submits no rem
     const before = property(property(await sdk.serviceStatus(c.options)).totals).operations
     const controller = new AbortController()
     const pending = sdk.consume(
-      { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+      {
+        version: sdk.CONSUMER_CONTRACT_VERSION,
+        targets: [c.target],
+        purpose: "use",
+      },
       { ...c.options, signal: controller.signal },
     )
     controller.abort()
@@ -207,15 +262,27 @@ test("cancellation while reading the local credential fingerprint submits no rem
 }, 30000)
 
 test("the resource read budget includes waiting behind another service job", async () => {
-  const c = await sample(false, 1)
+  const c = await sample(false, 1, true)
   try {
     const initial = ready(
       await sdk.consume(
-        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        {
+          version: sdk.CONSUMER_CONTRACT_VERSION,
+          targets: [c.target],
+          purpose: "use",
+        },
         c.options,
       ),
     )
-    const root = initial.entries.find((entry) => entry.manifest.record.alias === "a")!
+    const root = initial.entries[0]!
+    const selectedPath = join(root.local.directory, lazyPath)
+    const ref = fileRef(root.id, lazyPath, root.manifest.snapshot_id)
+    expect(root.manifest.files.find((file) => file.path === lazyPath)).toMatchObject({
+      sha256: lazyHash,
+      bytes: lazyBytes.length,
+      mode: "100755",
+    })
+    await expect(stat(selectedPath)).rejects.toMatchObject({ code: "ENOENT" })
     const hold = c.source.holdNext({
       method: "GET",
       path: "/v1/pages/" + c.f.pages[0]!.id + "/markdown",
@@ -233,21 +300,82 @@ test("the resource read budget includes waiting behind another service job", asy
     try {
       const before = c.source.requests.length
       const startedAt = Date.now()
+      const reports: unknown[] = []
       const result = await sdk.readResources(
         {
           version: sdk.RESOURCE_READ_CONTRACT_VERSION,
-          refs: [fileRef(root.id, "references/0.md", root.manifest.snapshot_id)],
-          budget: { timeBudgetMs: 60 },
+          refs: [ref],
+          budget: { timeBudgetMs: 200 },
         },
-        c.options,
+        { ...c.options, onRequestMetrics: (metrics) => reports.push(metrics) },
       )
-      expect(result).toMatchObject({ status: "failed", error: { code: "RESOURCE_TIME_BUDGET" } })
+      expect(result).toMatchObject({
+        status: "failed",
+        error: { code: "RESOURCE_TIME_BUDGET" },
+      })
+      expect("files" in result).toBe(false)
       expect(Date.now() - startedAt).toBeLessThan(2000)
+      expect(reports).toHaveLength(1)
+      // The detached caller has no final daemon receipt; the actual HTTP ledger
+      // below proves the queued operation performed no requests before expiry.
+      expect(reports[0]).toBeNull()
       expect(c.source.requests).toHaveLength(before)
+      expect(property(await sdk.serviceStatus(c.options)).active).toBe(2)
+      await expect(stat(selectedPath)).rejects.toMatchObject({
+        code: "ENOENT",
+      })
     } finally {
       hold.release()
     }
     ready(await preparing)
+    const reports: unknown[] = []
+    const resource = await sdk.readResources(
+      { version: sdk.RESOURCE_READ_CONTRACT_VERSION, refs: [ref] },
+      { ...c.options, onRequestMetrics: (metrics) => reports.push(metrics) },
+    )
+    expect(resource.status, JSON.stringify(resource)).toBe("ready")
+    if (resource.status !== "ready")
+      throw new Error("The missing selected resource was not installed")
+    expect(resource.local).toEqual(root.local)
+    expect(resource.files).toEqual([
+      expect.objectContaining({
+        path: lazyPath,
+        sha256: lazyHash,
+        bytes: lazyBytes.length,
+        mode: "100755",
+        encoding: "utf8",
+        content: new TextDecoder().decode(lazyBytes),
+      }),
+    ])
+    expect(reports).toHaveLength(1)
+    expect(new Uint8Array(await readFile(selectedPath))).toEqual(lazyBytes)
+    expect((await stat(selectedPath)).mode & 0o777).toBe(0o555)
+    await c.service.close()
+    const beforeOffline = c.source.requests.length
+    const offlineReports: unknown[] = []
+    const options = {
+      ...c.options,
+      onRequestMetrics: (metrics: unknown) => offlineReports.push(metrics),
+    }
+    expect(await sdk.readSkill(ref, options)).toMatchObject({
+      local: root.local,
+      sha256: lazyHash,
+      bytes: lazyBytes.length,
+      content: new TextDecoder().decode(lazyBytes),
+    })
+    expect(
+      await sdk.readResources(
+        { version: sdk.RESOURCE_READ_CONTRACT_VERSION, refs: [ref] },
+        options,
+      ),
+    ).toMatchObject({
+      status: "ready",
+      local: root.local,
+      files: resource.files,
+    })
+    expect(offlineReports).toHaveLength(2)
+    for (const report of offlineReports) expect(property(report).total_requests).toBe(0)
+    expect(c.source.requests).toHaveLength(beforeOffline)
     expect(c.source.unexpected).toEqual([])
   } finally {
     await c.source.close()
@@ -257,7 +385,10 @@ test("the resource read budget includes waiting behind another service job", asy
 test("two explicit consumers share remote work and receive separate cancellable local handoffs", async () => {
   const c = await sample(false)
   try {
-    const consumers = [0, 1].map(() => ({ instance_id: "test_" + randomUUID(), pid: process.pid }))
+    const consumers = [0, 1].map(() => ({
+      instance_id: "test_" + randomUUID(),
+      pid: process.pid,
+    }))
     const results = await Promise.all(
       consumers.map((consumer) =>
         sdk.consume(
@@ -309,12 +440,19 @@ test("Default-off withdraws managed visibility while an accepted immutable selec
     )
     const selected = reservation.view.entries[0]!
     await sdk.commitLocalSelection(
-      { instance_id: consumer.instance_id, reservation_id: reservation.reservation_id },
+      {
+        instance_id: consumer.instance_id,
+        reservation_id: reservation.reservation_id,
+      },
       c.options,
     )
     for (const page of [c.source.notion.main, ...c.source.notion.skills])
       if (page.id === c.f.pages[0]!.id)
-        property(page.properties).default = { id: "default", type: "checkbox", checkbox: false }
+        property(page.properties).default = {
+          id: "default",
+          type: "checkbox",
+          checkbox: false,
+        }
     await sdk.serviceSync({ library: c.library.library_id }, c.options)
     expect((await sdk.readLocalView(c.options)).entries).toHaveLength(0)
     expect(await readdir(reservation.view.projection_root)).toEqual([])
@@ -331,7 +469,11 @@ test("Default-off withdraws managed visibility while an accepted immutable selec
     expect(fixed.entries[0]!.local.artifact_id).toBe(selected.local.artifact_id)
     ready(
       await sdk.consume(
-        { version: sdk.CONSUMER_CONTRACT_VERSION, targets: [c.target], purpose: "use" },
+        {
+          version: sdk.CONSUMER_CONTRACT_VERSION,
+          targets: [c.target],
+          purpose: "use",
+        },
         c.options,
       ),
     )
@@ -363,7 +505,11 @@ test("a late installation cannot restore Default after a newer accepted off obse
       const generation = (await sdk.readLocalView(c.options)).generation
       for (const page of [c.source.notion.main, ...c.source.notion.skills])
         if (page.id === c.f.pages[0]!.id)
-          property(page.properties).default = { id: "default", type: "checkbox", checkbox: false }
+          property(page.properties).default = {
+            id: "default",
+            type: "checkbox",
+            checkbox: false,
+          }
       second = sdk.serviceSync({ library: c.library.library_id }, c.options)
       const deadline = Date.now() + 10000
       while ((await sdk.readLocalView(c.options)).generation <= generation && Date.now() < deadline)

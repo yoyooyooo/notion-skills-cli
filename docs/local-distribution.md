@@ -47,6 +47,13 @@ selected main; pinned/fixed Sources do not advance their revision for this check
 The public SDK requires version 4, consumer contract 2 and resource-read contract
 2. It provides `readLocalView`, `readInstalled`, `consumeInstalled` and local
 instance references. These functions require no network or service.
+Ordinary fixed `readSkill`, `listSkill`, `readResources` and fixed CLI export also
+read the installed files directly, without a service RPC or an `offline` flag.
+Only declared missing file bytes request acquisition. A cross-member relative
+Source reference can explicitly request its current contribution map; local
+same-owner resolution keeps the selected artifact. Known denial, corruption and
+missing selection identity retain their errors. Explicit offline mode never
+requests either operation.
 Remote operations are service requests, with independent waiter cancellation.
 The service uses the core's existing acquisition, authorization and metrics
 logic. Its private direct-operation module is not a public client export.
@@ -84,6 +91,8 @@ SQLite lock excludes another service for the same roots. The private Unix socket
 binds exact roots, protocol version and credential/origin fingerprint. Changing
 a client cwd, Git PATH or token cannot reconfigure the running service; a real
 credential mismatch is explicit. There is no detached fallback owner.
+Consumer and management requests share the existing user request scheduler;
+choosing a different content Store does not create a new quota queue.
 
 `status` and the latest 64 durable `results` identify the service run and include
 remote attempts, observed HTTP entity bytes, unknown byte counts, Source object
@@ -153,5 +162,5 @@ Current production consumers, verification callers and daily bindings migrate
 in this wave. Unique authored content, active references and unfinished
 management operations are inventoried before retiring old paths. Temporary
 conversion code is removed after the one-time migration. Completion requires
-paired next commits, ordinary Pro/Mini/yoyo-on-imile-win adoption and an
+paired next commits, ordinary Pro/Mini/imile-win adoption across active profiles and an
 independent audit of code, exports, processes, configuration, stores and docs.

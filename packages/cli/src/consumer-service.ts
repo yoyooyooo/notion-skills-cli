@@ -147,10 +147,7 @@ type ResultEnvelope = {
  * reference barrier stays usable while this supervised service is stopped. */
 export async function runConsumerService(env: ServiceEnvironment = process.env) {
   const paths = consumerServicePaths(env)
-  const environment: ServiceEnvironment = {
-    ...env,
-    NTN_SKILLS_SCHEDULER_ROOT: env.NTN_SKILLS_SCHEDULER_ROOT ?? join(paths.root, "request-engine"),
-  }
+  const environment: ServiceEnvironment = { ...env }
   await mkdir(paths.serviceRoot, { recursive: true, mode: 0o700 })
   let configuration = await readConsumerServiceConfiguration(environment)
   const lifetime = new DatabaseSync(join(paths.serviceRoot, "owner.sqlite"))
@@ -320,7 +317,7 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
         env: environment,
         cwd: serviceCwd,
         signal: controller.signal,
-        metrics: true,
+        metrics: false,
         onRequestMetrics: (metrics) => {
           if (metrics === null) {
             totals.unknown_metrics++
@@ -686,6 +683,7 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
             const options = {
               ...selectedPolicy,
               ...base,
+              metrics: selectedPolicy.metrics === true,
               library,
               onRequestMetrics: (value: RequestMetricsSnapshot | null) => {
                 metrics = value
