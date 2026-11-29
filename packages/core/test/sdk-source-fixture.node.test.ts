@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto"
-import { execFile } from "node:child_process"
+import childProcess, { execFile } from "node:child_process"
 import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { fileURLToPath } from "node:url"
+import { syncBuiltinESMExports } from "node:module"
 import { expect, test, vi } from "vitest"
 import { Effect } from "effect"
 import { Notion } from "../src/notion.ts"
@@ -19,6 +20,7 @@ import { parseMaterializationRegistration } from "../src/shared-source-materiali
 const helperUrl = new URL("../../../scripts/sdk-source-fixture.mjs", import.meta.url)
 const {
   startSdkSourceFixture,
+  startSdkConsumerService,
   startSdkGitFixture,
   materializationServiceFacts,
   stageSdkManagerTools,
@@ -104,6 +106,36 @@ async function settled(source: Source, count: number) {
 }
 
 const sha256 = (value: Uint8Array) => createHash("sha256").update(value).digest("hex")
+
+test("a missing or relative private scheduler rejects before any consumer process starts", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "sdk-source-private-scheduler-")))
+  const original = childProcess.spawn
+  let starts = 0
+  childProcess.spawn = ((...args: Parameters<typeof original>) => {
+    starts++
+    return original(...args)
+  }) as typeof original
+  syncBuiltinESMExports()
+  try {
+    for (const scheduler of [undefined, "relative/scheduler"]) {
+      await expect(
+        startSdkConsumerService(
+          {
+            NTN_SKILLS_HOME: join(directory, "store"),
+            NTN_SKILLS_CONFIG_HOME: join(directory, "config"),
+            NTN_SKILLS_CACHE_HOME: join(directory, "cache"),
+            ...(scheduler === undefined ? {} : { NTN_SKILLS_SCHEDULER_ROOT: scheduler }),
+          },
+          { entrypoint: join(directory, "must-not-start.mjs") },
+        ),
+      ).rejects.toThrow("A private consumer request scheduler is required")
+    }
+    expect(starts).toBe(0)
+  } finally {
+    childProcess.spawn = original
+    syncBuiltinESMExports()
+  }
+})
 
 test("a rejected consumer startup still closes the owned HTTP source and retains the first error", async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "sdk-source-startup-failure-")))

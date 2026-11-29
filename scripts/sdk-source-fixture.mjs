@@ -1384,6 +1384,11 @@ export async function startSdkConsumerService(environment, options = {}) {
   assert.ok(isAbsolute(environment.NTN_SKILLS_HOME), "A private consumer Store is required")
   assert.ok(isAbsolute(environment.NTN_SKILLS_CONFIG_HOME), "A private consumer config is required")
   assert.ok(isAbsolute(environment.NTN_SKILLS_CACHE_HOME), "A private consumer cache is required")
+  assert.ok(
+    typeof environment.NTN_SKILLS_SCHEDULER_ROOT === "string" &&
+      isAbsolute(environment.NTN_SKILLS_SCHEDULER_ROOT),
+    "A private consumer request scheduler is required",
+  )
   const { consumerServiceRequest } = await import(
     new URL("../packages/cli/src/consumer-service-client.ts", import.meta.url).href
   )
