@@ -4,6 +4,7 @@ import {
   readFile,
   readlink,
   readdir,
+  rename,
   mkdir,
   stat,
   writeFile,
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { createHash, randomUUID } from "node:crypto"
+import { request as httpRequest } from "node:http"
 import { property } from "../../core/src/model.ts"
 import { fileRef } from "../../core/src/ref.ts"
 import { skillIdentity } from "../../core/src/shared-content.ts"
@@ -19,6 +21,10 @@ import { nativeGraphFixture } from "../../core/test/graph-prepare-live-fixture.t
 import { librarySchemaResponse } from "../../core/test/library-schema-fixture.ts"
 import { currentLibrary, currentSnapshotFixture } from "../../core/test/shared-current-fixture.ts"
 import * as sdk from "../src/sdk.ts"
+import {
+  consumerServicePaths,
+  serviceCredentialFingerprint,
+} from "../src/consumer-service-paths.ts"
 
 const { startSdkSourceFixture } = await import(
   new URL("../../../scripts/sdk-source-fixture.mjs", import.meta.url).href
@@ -100,6 +106,93 @@ const ready = (value: sdk.ConsumeResult) => {
   return value
 }
 
+test("the service enforces foreground deadline and authorization capability at the wire boundary", async () => {
+  const c = await sample(false)
+  const paths = consumerServicePaths(c.options.env)
+  const credential = await serviceCredentialFingerprint(c.options.env)
+  const invoke = (patch: object) =>
+    new Promise<Record<string, unknown>>((done, reject) => {
+      const body = JSON.stringify({
+        version: 2,
+        id: randomUUID(),
+        method: "contentSearch",
+        roots: paths.identity,
+        deadline: Date.now() + 10_000,
+        can_authorize: false,
+        credential,
+        input: {
+          value: { query: "owned deadline probe" },
+          options: {
+            library: c.library.library_id,
+            consumer: { instance_id: "owned-wire-" + randomUUID(), pid: process.pid },
+          },
+        },
+        ...patch,
+      })
+      const request = httpRequest(
+        {
+          socketPath: paths.socket,
+          path: "/v2/consumer",
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "content-length": Buffer.byteLength(body),
+          },
+        },
+        (response) => {
+          const chunks: Buffer[] = []
+          response.on("data", (chunk: Buffer) => chunks.push(chunk))
+          response.once("error", reject)
+          response.once("end", () => {
+            try {
+              expect(response.headers["content-type"]).toBe("application/x-ndjson")
+              const lines = Buffer.concat(chunks).toString("utf8").trimEnd().split("\n")
+              expect(lines).toHaveLength(1)
+              done(property(JSON.parse(lines[0]!)))
+            } catch (error) {
+              reject(error)
+            }
+          })
+        },
+      )
+      request.once("error", reject)
+      request.end(body)
+    })
+  try {
+    for (const patch of [
+      { deadline: null },
+      { deadline: 1.5 },
+      { deadline: Number.MAX_SAFE_INTEGER + 1 },
+      { deadline: Date.now() + 600000 },
+      { can_authorize: "true" },
+      { method: "status", can_authorize: true },
+    ]) {
+      expect(await invoke(patch)).toMatchObject({
+        type: "error",
+        error: { code: "INVALID_ARGUMENT" },
+      })
+    }
+    expect(await invoke({ version: 1 })).toMatchObject({
+      type: "error",
+      error: { code: "SERVICE_PROTOCOL_MISMATCH" },
+    })
+    expect(await invoke({ deadline: Date.now() - 1 })).toMatchObject({
+      type: "error",
+      error: { code: "SERVICE_WAIT_TIMEOUT" },
+    })
+    expect(c.source.requests).toHaveLength(0)
+    // This raw caller has no client-side timer: the daemon must enforce the deadline itself.
+    const started = Date.now()
+    expect(await invoke({ deadline: Date.now() + 50 })).toMatchObject({
+      type: "error",
+      error: { code: "SERVICE_WAIT_TIMEOUT" },
+    })
+    expect(Date.now() - started).toBeLessThan(2000)
+  } finally {
+    await c.source.close()
+  }
+})
+
 test("one service installs complete Defaults, keeps zero-change storage stable and survives offline consumption", async () => {
   const c = await sample()
   try {
@@ -127,6 +220,10 @@ test("one service installs complete Defaults, keeps zero-change storage stable a
       c.source.requests.filter((row: { path: string }) => row.path.endsWith("/markdown")),
     ).toHaveLength(beforeBodies)
     const status = property(await sdk.serviceStatus(c.options))
+    expect(status.http_accounting).toEqual({
+      included: ["notion_rest"],
+      unmetered: ["notion_mcp", "oauth"],
+    })
     expect(property(status.totals).total_requests).toBe(c.source.requests.length)
     await c.service.close()
     const beforeOffline = c.source.requests.length
@@ -208,6 +305,57 @@ test("one service installs complete Defaults, keeps zero-change storage stable a
       error: { code: "SERVICE_UNAVAILABLE" },
     })
     expect(c.source.requests).toHaveLength(beforeOffline)
+    expect(c.source.unexpected).toEqual([])
+  } finally {
+    await c.source.close()
+  }
+}, 90000)
+
+test("service projection reports foreign entries and filesystem failures without invalidating installed files", async () => {
+  const c = await sample()
+  try {
+    await sdk.serviceSync({ library: c.library.library_id }, c.options)
+    const view = await sdk.readLocalView(c.options)
+    const entry = view.entries[0]!
+    const names = await readdir(view.projection_root)
+    expect(names).toHaveLength(1)
+    const link = join(view.projection_root, names[0]!)
+    await rename(link, join(c.root, "original-owned-link"))
+    await writeFile(link, "foreign entry must survive")
+    const conflict = property(await sdk.serviceSync({ library: c.library.library_id }, c.options))
+    expect(conflict).toMatchObject({
+      results: [
+        {
+          view: { revision: view.revision, entries: [{ id: entry.id }] },
+          projection: { state: "blocked", conflicts: [link], revision: view.revision },
+        },
+      ],
+    })
+    expect(await sdk.serviceStatus(c.options)).toMatchObject({
+      projections: [{ state: "blocked", conflicts: [link], library_id: c.library.library_id }],
+    })
+    expect(await readFile(link, "utf8")).toBe("foreign entry must survive")
+    expect(await readFile(entry.local.entry_path, "utf8")).toContain("# a instruction")
+    await rename(link, join(c.root, "preserved-foreign-entry"))
+    expect(await sdk.serviceSync({ library: c.library.library_id }, c.options)).toMatchObject({
+      results: [{ projection: { state: "ready", conflicts: [] } }],
+    })
+    expect(await readlink(link)).toBe(entry.local.directory)
+    const saved = join(c.root, "saved-projection-root")
+    await rename(view.projection_root, saved)
+    await writeFile(view.projection_root, "foreign root must survive")
+    expect(await sdk.serviceSync({ library: c.library.library_id }, c.options)).toMatchObject({
+      results: [{ view: { revision: view.revision }, projection: { state: "failed" } }],
+    })
+    expect(await sdk.serviceStatus(c.options)).toMatchObject({
+      projections: [{ state: "failed", error: "EEXIST" }],
+    })
+    expect(await readFile(view.projection_root, "utf8")).toBe("foreign root must survive")
+    await rename(view.projection_root, join(c.root, "preserved-foreign-root"))
+    await rename(saved, view.projection_root)
+    expect(await sdk.serviceSync({ library: c.library.library_id }, c.options)).toMatchObject({
+      results: [{ projection: { state: "ready", conflicts: [], revision: view.revision } }],
+    })
     expect(c.source.unexpected).toEqual([])
   } finally {
     await c.source.close()
@@ -359,6 +507,24 @@ test("the resource read budget includes waiting behind another service job", asy
       hold.release()
     }
     ready(await preparing)
+    const requestsAfterProducer = c.source.requests.length
+    const drained = Date.now() + 5000
+    while (property(await sdk.serviceStatus(c.options)).active !== 0 && Date.now() < drained)
+      await new Promise((done) => setTimeout(done, 20))
+    const afterExpiry = property(await sdk.serviceStatus(c.options))
+    expect(afterExpiry.active).toBe(0)
+    const expired = (afterExpiry.results as Array<Record<string, unknown>>).filter(
+      (job) => job.method === "readResources",
+    )
+    expect(expired).toHaveLength(1)
+    expect(expired[0]).toMatchObject({
+      state: "failed",
+      error: "RESOURCE_TIME_BUDGET",
+      requests: 0,
+      unknown_metrics: 0,
+    })
+    expect(c.source.requests).toHaveLength(requestsAfterProducer)
+    await expect(stat(selectedPath)).rejects.toMatchObject({ code: "ENOENT" })
     const reports: unknown[] = []
     const resource = await sdk.readResources(
       { version: sdk.RESOURCE_READ_CONTRACT_VERSION, refs: [ref] },

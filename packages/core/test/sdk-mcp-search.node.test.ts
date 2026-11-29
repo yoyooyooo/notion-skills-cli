@@ -1,11 +1,20 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { expect, test } from "vitest"
-import { contentSearch, mcpLogout } from "../../cli/src/sdk.ts"
-import { property, SkillsError } from "../src/model.ts"
+import {
+  contentSearch,
+  mcpLogout,
+  mcpAuthStatus,
+  serviceStatus,
+  serviceSync,
+  readLocalView,
+} from "../../cli/src/sdk.ts"
+import { consumerServiceRequest } from "../../cli/src/consumer-service-client.ts"
+import type { McpAuthorizationRequest } from "../src/notion-mcp-auth.ts"
+import { fail, property, SkillsError } from "../src/model.ts"
 import { McpCredentialStore } from "../src/notion-mcp-credential-store.ts"
 import { librarySchemaResponse } from "./library-schema-fixture.ts"
 import { nativeGraphFixture } from "./graph-prepare-live-fixture.ts"
@@ -31,6 +40,9 @@ type McpState = {
   searches: number
   fetches: number
   refreshes: number
+  registrations: number
+  authorizations: number
+  exchanges: number
   rejectSearches: number
   beforeSelf?: () => void | Promise<void>
   beforeFetch?: () => void | Promise<void>
@@ -61,9 +73,9 @@ const tools = [
     },
   },
 ]
-function latch() {
-  let resolve: () => void = () => undefined
-  const promise = new Promise<void>((done) => {
+function latch<A = void>() {
+  let resolve: (value: A) => void = () => undefined
+  const promise = new Promise<A>((done) => {
     resolve = done
   })
   return { promise, resolve }
@@ -157,9 +169,15 @@ async function controlled<A>(
     searches: 0,
     fetches: 0,
     refreshes: 0,
+    registrations: 0,
+    authorizations: 0,
+    exchanges: 0,
     rejectSearches: 0,
   }
   const failures: unknown[] = []
+  let authOrigin = "",
+    redirectUri = ""
+  const authorizationCodes = new Map<string, { challenge: string; redirect: string }>()
   const failed = (error: unknown, response: ServerResponse) => {
     if (response.destroyed) return
     failures.push(error)
@@ -205,12 +223,78 @@ async function controlled<A>(
         localServer(
           (request, response) => {
             void (async () => {
+              const url = new URL(request.url ?? "/", authOrigin)
+              if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+                json(response, 200, {
+                  resource: authOrigin + "/mcp",
+                  authorization_servers: [authOrigin],
+                  scopes_supported: ["default"],
+                })
+                return
+              }
+              if (url.pathname === "/.well-known/oauth-authorization-server") {
+                json(response, 200, {
+                  issuer: authOrigin,
+                  authorization_endpoint: authOrigin + "/authorize",
+                  token_endpoint: authOrigin + "/token",
+                  registration_endpoint: authOrigin + "/register",
+                  code_challenge_methods_supported: ["S256"],
+                  token_endpoint_auth_methods_supported: ["none"],
+                  grant_types_supported: ["authorization_code", "refresh_token"],
+                  authorization_response_iss_parameter_supported: true,
+                })
+                return
+              }
+              if (url.pathname === "/register") {
+                const registration = property(JSON.parse(await body(request)))
+                expect(registration.redirect_uris).toHaveLength(1)
+                redirectUri = String((registration.redirect_uris as unknown[])[0])
+                mcp.registrations++
+                json(response, 200, {
+                  client_id: "owned_fixture_client",
+                  token_endpoint_auth_method: "none",
+                  redirect_uris: [redirectUri],
+                })
+                return
+              }
+              if (url.pathname === "/authorize") {
+                expect(url.searchParams.get("resource")).toBe(authOrigin + "/mcp")
+                expect(url.searchParams.get("code_challenge_method")).toBe("S256")
+                expect(url.searchParams.get("client_id")).toBe("owned_fixture_client")
+                expect(url.searchParams.get("redirect_uri")).toBe(redirectUri)
+                const code = "owned_authorization_" + ++mcp.authorizations
+                authorizationCodes.set(code, {
+                  challenge: url.searchParams.get("code_challenge")!,
+                  redirect: redirectUri,
+                })
+                const callback = new URL(redirectUri)
+                callback.searchParams.set("code", code)
+                callback.searchParams.set("state", url.searchParams.get("state")!)
+                callback.searchParams.set("iss", authOrigin)
+                response.writeHead(302, { location: callback.href }).end()
+                return
+              }
               if (request.url === "/token") {
-                mcp.refreshes++
                 const form = new URLSearchParams(await body(request))
-                expect(form.get("grant_type")).toBe("refresh_token")
-                await mcp.beforeRefresh?.()
-                mcp.acceptedBearer = `owned_rotated_access_${mcp.refreshes}`
+                expect(form.get("client_id")).toBe("owned_fixture_client")
+                expect(form.get("resource")).toBe(authOrigin + "/mcp")
+                if (form.get("grant_type") === "authorization_code") {
+                  const code = form.get("code")!
+                  const accepted = authorizationCodes.get(code)
+                  expect(accepted).toBeDefined()
+                  expect(form.get("redirect_uri")).toBe(accepted?.redirect)
+                  expect(
+                    createHash("sha256").update(form.get("code_verifier")!).digest("base64url"),
+                  ).toBe(accepted?.challenge)
+                  authorizationCodes.delete(code)
+                  mcp.exchanges++
+                  mcp.acceptedBearer = `owned_authorized_access_${mcp.exchanges}`
+                } else {
+                  expect(form.get("grant_type")).toBe("refresh_token")
+                  mcp.refreshes++
+                  await mcp.beforeRefresh?.()
+                  mcp.acceptedBearer = `owned_rotated_access_${mcp.refreshes}`
+                }
                 json(response, 200, {
                   access_token: mcp.acceptedBearer,
                   refresh_token: `owned_rotated_refresh_${mcp.refreshes}`,
@@ -281,6 +365,7 @@ async function controlled<A>(
             })().catch((error: unknown) => failed(error, response))
           },
           async (mcpOrigin) => {
+            authOrigin = mcpOrigin
             const options = {
               env: {
                 NOTION_API_TOKEN: "owned_sdk_rest_token",
@@ -375,6 +460,242 @@ test("public noninteractive search reports missing MCP authorization without sta
     await failure(contentSearch({ query }, c.options), ["MCP_AUTH_REQUIRED"])
     expect(c.mcp.calls).toEqual([])
     expect(c.mcp.refreshes).toBe(0)
+    expect(c.mcp.registrations).toBe(0)
+    expect(c.mcp.authorizations).toBe(0)
+    expect(c.mcp.exchanges).toBe(0)
+  }, false)
+})
+
+test.each(["presented", "waits-for-close"] as const)(
+  "service authorization %s keeps parsing frames and resumes the original search",
+  async (mode) => {
+    await controlled(async (c) => {
+      const opened = latch<McpAuthorizationRequest>()
+      const deadline = Date.now() + 25_000
+      let settled = false
+      const pending = contentSearch(
+        { query },
+        {
+          ...c.options,
+          deadline,
+          onAuthorize: async (presentation) => {
+            opened.resolve(presentation)
+            if (mode === "waits-for-close")
+              await new Promise<void>((done) =>
+                presentation.signal.addEventListener("abort", () => done(), { once: true }),
+              )
+          },
+        },
+      )
+      void pending.then(
+        () => {
+          settled = true
+        },
+        () => {
+          settled = true
+        },
+      )
+      const presentation = await Promise.race([
+        opened.promise,
+        pending.then(() => {
+          throw new Error("Search completed before authorization")
+        }),
+      ])
+      expect(presentation.deadline).toBe(deadline)
+      expect(presentation.signal.aborted).toBe(false)
+      expect(settled).toBe(false)
+      expect(c.mcp.exchanges).toBe(0)
+      expect(c.mcp.searches).toBe(0)
+      const authorized = await fetch(presentation.url)
+      expect(authorized.ok).toBe(true)
+      const result = await pending
+      expect(result.records).toHaveLength(1)
+      expect(presentation.signal.aborted).toBe(true)
+      expect(c.mcp.registrations).toBe(1)
+      expect(c.mcp.authorizations).toBe(1)
+      expect(c.mcp.exchanges).toBe(1)
+      expect(c.mcp.searches).toBe(1)
+      expect((await mcpAuthStatus(c.options)).oauth).toBe("ready")
+    }, false)
+  },
+)
+
+test.each(["MCP_AUTH_BROWSER_UNAVAILABLE", "MCP_AUTH_CANCELLED"] as const)(
+  "service preserves %s while another authorization owner and Default installation survive",
+  async (code) => {
+    await controlled(async (c) => {
+      const firstOpen = latch<McpAuthorizationRequest>(),
+        secondOpen = latch<McpAuthorizationRequest>(),
+        failUi = latch()
+      const first = failure(
+        contentSearch(
+          { query },
+          {
+            ...c.options,
+            onAuthorize: async (presentation) => {
+              firstOpen.resolve(presentation)
+              await failUi.promise
+              throw fail(code, "Owned authorization UI failure")
+            },
+          },
+        ),
+        [code],
+      )
+      const firstPresentation = await Promise.race([
+        firstOpen.promise,
+        first.then(() => {
+          throw new Error("First search failed before authorization")
+        }),
+      ])
+      const second = contentSearch(
+        { query },
+        {
+          ...c.options,
+          onAuthorize: async (presentation) => {
+            secondOpen.resolve(presentation)
+          },
+        },
+      )
+      const secondPresentation = await Promise.race([
+        secondOpen.promise,
+        second.then(() => {
+          throw new Error("Second search completed before authorization")
+        }),
+      ])
+      expect(secondPresentation.url).toBe(firstPresentation.url)
+      failUi.resolve()
+      await first
+      expect(firstPresentation.signal.aborted).toBe(true)
+      expect(secondPresentation.signal.aborted).toBe(false)
+      expect(c.mcp.exchanges).toBe(0)
+      // A foreground UI does not own background Default work or its producer.
+      for (const page of [c.source.notion.main, ...c.source.notion.skills])
+        if (page.id === c.f.pageIds[0])
+          property(page.properties).default = { id: "default", type: "checkbox", checkbox: true }
+      await serviceSync({ library: c.options.library }, c.options)
+      expect((await readLocalView(c.options)).entries).toHaveLength(1)
+      expect(secondPresentation.signal.aborted).toBe(false)
+      expect((await fetch(secondPresentation.url)).ok).toBe(true)
+      expect((await second).records).toHaveLength(1)
+      expect(secondPresentation.signal.aborted).toBe(true)
+      expect(c.mcp.registrations).toBe(1)
+      expect(c.mcp.exchanges).toBe(1)
+      expect(c.mcp.searches).toBe(1)
+    }, false)
+  },
+)
+
+test("the last service authorization owner closes its listener and cannot accept a late OAuth callback", async () => {
+  await controlled(async (c) => {
+    const opened = latch<McpAuthorizationRequest>(),
+      rejectUi = latch()
+    const pending = failure(
+      contentSearch(
+        { query },
+        {
+          ...c.options,
+          onAuthorize: async (presentation) => {
+            opened.resolve(presentation)
+            await rejectUi.promise
+            throw fail("MCP_AUTH_CANCELLED", "Owned UI cancellation")
+          },
+        },
+      ),
+      ["MCP_AUTH_CANCELLED"],
+    )
+    const presentation = await Promise.race([
+      opened.promise,
+      pending.then(() => {
+        throw new Error("Search failed before authorization")
+      }),
+    ])
+    const authorization = await fetch(presentation.url, { redirect: "manual" })
+    expect(authorization.status).toBe(302)
+    const callback = authorization.headers.get("location")!
+    rejectUi.resolve()
+    await pending
+    const deadline = Date.now() + 5000
+    while (property(await serviceStatus(c.options)).active !== 0 && Date.now() < deadline)
+      await new Promise((done) => setTimeout(done, 20))
+    expect(property(await serviceStatus(c.options)).active).toBe(0)
+    expect(presentation.signal.aborted).toBe(true)
+    const late = await fetch(callback).then(
+      (response) => response.status,
+      () => 0,
+    )
+    expect(late === 0 || late >= 400).toBe(true)
+    expect(c.mcp.exchanges).toBe(0)
+    expect(c.mcp.searches).toBe(0)
+    expect((await mcpAuthStatus(c.options)).oauth).toBe("absent")
+  }, false)
+})
+
+test("the explicit search deadline closes authorization without committing a grant", async () => {
+  await controlled(async (c) => {
+    const opened = latch<McpAuthorizationRequest>()
+    const deadline = Date.now() + 5000
+    const pending = failure(
+      contentSearch(
+        { query },
+        {
+          ...c.options,
+          deadline,
+          onAuthorize: async (presentation) => {
+            opened.resolve(presentation)
+          },
+        },
+      ),
+      ["SERVICE_WAIT_TIMEOUT", "MCP_AUTH_TIMEOUT"],
+    )
+    const presentation = await Promise.race([
+      opened.promise,
+      pending.then(() => {
+        throw new Error("Search expired before presenting authorization")
+      }),
+    ])
+    expect(presentation.deadline).toBe(deadline)
+    await pending
+    expect(presentation.signal.aborted).toBe(true)
+    const drained = Date.now() + 5000
+    while (property(await serviceStatus(c.options)).active !== 0 && Date.now() < drained)
+      await new Promise((done) => setTimeout(done, 20))
+    expect(property(await serviceStatus(c.options)).active).toBe(0)
+    expect(c.mcp.exchanges).toBe(0)
+    expect(c.mcp.searches).toBe(0)
+    expect((await mcpAuthStatus(c.options)).oauth).toBe("absent")
+  }, false)
+})
+
+test("stopping the service closes authorization presentation and retires its owner", async () => {
+  await controlled(async (c) => {
+    const opened = latch<McpAuthorizationRequest>()
+    const pending = failure(
+      contentSearch(
+        { query },
+        {
+          ...c.options,
+          onAuthorize: async (presentation) => {
+            opened.resolve(presentation)
+            await new Promise<void>((done) =>
+              presentation.signal.addEventListener("abort", () => done(), { once: true }),
+            )
+          },
+        },
+      ),
+      ["MCP_AUTH_CANCELLED", "SERVICE_UNAVAILABLE"],
+    )
+    const presentation = await Promise.race([
+      opened.promise,
+      pending.then(() => {
+        throw new Error("Search failed before authorization")
+      }),
+    ])
+    await consumerServiceRequest("stop", {}, c.options)
+    await pending
+    expect(presentation.signal.aborted).toBe(true)
+    expect(c.mcp.exchanges).toBe(0)
+    expect(c.mcp.searches).toBe(0)
+    expect((await mcpAuthStatus(c.options)).oauth).toBe("absent")
   }, false)
 })
 

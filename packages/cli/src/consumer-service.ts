@@ -23,6 +23,7 @@ import { observeDistributionTargets } from "../../core/src/target-observer.ts"
 import { currentArtifactFreshness, garbageCollectCache } from "../../core/src/cache.ts"
 import { CONSUMER_CONTRACT_VERSION } from "../../core/src/consumer-model.ts"
 import type { RequestMetricsSnapshot } from "../../core/src/request-metrics.ts"
+import type { McpAuthorizationRequest } from "../../core/src/notion-mcp-auth.ts"
 import { runRuntimeOperation, runOfflineRuntimeOperation } from "./operation-runtime.ts"
 import * as operations from "./service-operations.ts"
 import {
@@ -30,7 +31,11 @@ import {
   serviceCredentialFingerprint,
   type ServiceEnvironment,
 } from "./consumer-service-paths.ts"
-import { CONSUMER_SERVICE_VERSION } from "./consumer-service-client.ts"
+import {
+  CONSUMER_SERVICE_VERSION,
+  consumerServiceWaitBudget,
+  type ConsumerServiceMessage,
+} from "./consumer-service-client.ts"
 
 export interface ConsumerServiceConfiguration {
   readonly version: 1
@@ -164,6 +169,12 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
     )
   }
   const distribution = createLocalDistribution({ root: paths.root })
+  type ProjectionObservation = DistributionBinding & { observed_at: number } & (
+      | { state: "running" }
+      | ({ state: "ready" | "blocked" } & Awaited<ReturnType<typeof distribution.projectDefaults>>)
+      | { state: "failed"; error: string }
+    )
+  const projections = new Map<string, ProjectionObservation>()
   const producer = { instance_id: "service_" + randomUUID(), pid: process.pid }
   let stopped = false,
     stopPromise: Promise<void> | undefined
@@ -247,10 +258,15 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
     started_at: startedAt,
     updated_at: Date.now(),
     configuration,
+    http_accounting: {
+      included: ["notion_rest"],
+      unmetered: ["notion_mcp", "oauth"],
+    },
     totals: { ...totals },
     active: active.size,
     collection: { ...collection },
     service_error: serviceError,
+    projections: [...projections.values()],
     results: summaries.map((item) => ({ ...item })),
   })
   const persist = () => {
@@ -427,6 +443,37 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
     }
   }
 
+  async function projectDefaults(binding: DistributionBinding): Promise<ProjectionObservation> {
+    const key = binding.scope + ":" + binding.library_id
+    const pending: ProjectionObservation = {
+      ...binding,
+      observed_at: Date.now(),
+      state: "running",
+    }
+    projections.set(key, pending)
+    let observation: ProjectionObservation
+    try {
+      const result = await distribution.projectDefaults(binding)
+      observation = {
+        ...pending,
+        ...result,
+        state: result.conflicts.length ? "blocked" : "ready",
+      }
+    } catch (error) {
+      observation = {
+        ...pending,
+        state: "failed",
+        error: String(property(error).code ?? "PROJECTION_FAILED"),
+      }
+    }
+    // Projection is a repairable observation of V, not another authority. A
+    // slower old attempt must not replace the diagnostics of a newer attempt.
+    if (projections.get(key) === pending) {
+      projections.set(key, observation)
+      await persist()
+    }
+    return observation
+  }
   async function revoke(binding: DistributionBinding) {
     const prior = await distribution.readTargets(binding)
     await distribution.acceptTargets({
@@ -436,7 +483,7 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
       complete: false,
       scopeBlocked: true,
     })
-    await distribution.projectDefaults(binding)
+    await projectDefaults(binding)
   }
   async function observeLibrary(library: string) {
     return coalesce("observe:" + library, async () => {
@@ -457,7 +504,7 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
           scopeBlocked: catalog.scopeBlocked,
           denied_ids: catalog.denied_ids,
         })
-        await distribution.projectDefaults(binding)
+        await projectDefaults(binding)
         return { binding, accepted }
       } catch (error) {
         if (
@@ -612,7 +659,7 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
                                 artifact_id: entry.manifest.snapshot_id,
                               })),
                           })
-                          await distribution.projectDefaults(current.binding)
+                          await projectDefaults(current.binding)
                         },
                       )
                     } catch (error) {
@@ -640,18 +687,35 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
   async function syncLibrary(library: string) {
     const observed = await observeLibrary(library)
     await installDefaults(observed)
-    return { ...observed.binding, view: await distribution.readLocalView(observed.binding) }
+    return {
+      ...observed.binding,
+      view: await distribution.readLocalView(observed.binding),
+      projection: projections.get(observed.binding.scope + ":" + observed.binding.library_id),
+    }
   }
 
   async function remoteOperation(
     method: string,
     raw: unknown,
     waiting: () => boolean,
+    foreground: {
+      readonly signal: AbortSignal
+      readonly deadline: number
+      readonly onAuthorize?: (request: McpAuthorizationRequest) => Promise<void>
+    },
   ): Promise<ResultEnvelope> {
     const request = property(raw),
       policy = property(request.options),
       consumer = property(policy.consumer)
-    for (const name of ["env", "cwd", "signal", "onRequestMetrics", "onAuthorize"])
+    for (const name of [
+      "env",
+      "cwd",
+      "signal",
+      "onRequestMetrics",
+      "onAuthorize",
+      "deadline",
+      "can_authorize",
+    ])
       if (Object.hasOwn(policy, name))
         throw fail("INVALID_ARGUMENT", "A client cannot replace the service execution environment.")
     if (typeof consumer.instance_id !== "string" || typeof consumer.pid !== "number")
@@ -712,9 +776,32 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
                 )
                 break
               }
-              case "readResources":
-                value = await operations.readResources(input, options)
+              case "readResources": {
+                const exhausted = () =>
+                  fail(
+                    "RESOURCE_TIME_BUDGET",
+                    "Resource reading exceeded its complete-operation time budget.",
+                    { deadline: foreground.deadline },
+                  )
+                const remaining = foreground.deadline - Date.now()
+                if (remaining <= 0) throw exhausted()
+                // Preserve the caller's absolute budget across daemon queuing
+                // and runtime acquisition. A disconnected caller does not own
+                // this finite producer or another immutable-byte waiter.
+                const expiry = new AbortController()
+                const timer = setTimeout(() => expiry.abort(), remaining)
+                timer.unref()
+                try {
+                  value = await operations.readResources(input, {
+                    ...options,
+                    signal: AbortSignal.any([base.signal!, expiry.signal]),
+                  })
+                  if (expiry.signal.aborted || Date.now() >= foreground.deadline) throw exhausted()
+                } finally {
+                  clearTimeout(timer)
+                }
                 break
+              }
               case "listCatalog":
                 value = await operations.listCatalog(options)
                 break
@@ -769,7 +856,13 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
                     query: selected.query,
                     ...(typeof selected.limit === "number" ? { limit: selected.limit } : {}),
                   },
-                  { ...options, library },
+                  {
+                    ...options,
+                    library,
+                    signal: AbortSignal.any([base.signal!, foreground.signal]),
+                    deadline: foreground.deadline,
+                    onAuthorize: foreground.onAuthorize,
+                  },
                 )
                 break
               }
@@ -859,28 +952,42 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
     let id: unknown = null,
       method: unknown = null
     let handoff: ResultEnvelope["local_reservation"]
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined
+    let terminal = false
+    let closeAuthorization: (() => void) | undefined
+    const foreground = new AbortController()
     res.once("close", () => {
+      foreground.abort()
+      closeAuthorization?.()
       if (handoff && !res.writableFinished) void distribution.release(handoff)
     })
-    const send = (result: unknown, error?: unknown) => {
-      if (res.destroyed || res.writableEnded) return
-      const failure =
-        error instanceof SkillsError
-          ? { code: error.code, message: error.message, details: error.details }
-          : { code: "SERVICE_FAILED", message: "The consumption service operation failed." }
-      res.writeHead(error ? 400 : 200, { "content-type": "application/json" })
-      res.end(
+    const write = (message: ConsumerServiceMessage): boolean => {
+      if (res.destroyed || res.writableEnded || terminal) return false
+      if (!res.headersSent) res.writeHead(200, { "content-type": "application/x-ndjson" })
+      res.write(
         JSON.stringify({
           version: CONSUMER_SERVICE_VERSION,
           roots: paths.identity,
           id,
           method,
-          ...(error ? { ok: false, error: failure } : { ok: true, result }),
-        }),
+          ...message,
+        }) + "\n",
       )
+      return true
+    }
+    const send = (result: unknown, error?: unknown) => {
+      closeAuthorization?.()
+      if (res.destroyed || res.writableEnded || terminal) return
+      const failure =
+        error instanceof SkillsError
+          ? { code: error.code, message: error.message, details: error.details }
+          : { code: "SERVICE_FAILED", message: "The consumption service operation failed." }
+      write(error ? { type: "error", error: failure } : { type: "result", result })
+      terminal = true
+      res.end()
     }
     try {
-      if (req.method !== "POST" || req.url !== "/v1/consumer")
+      if (req.method !== "POST" || req.url !== "/v2/consumer")
         throw fail("INVALID_ARGUMENT", "Unknown service endpoint.")
       let size = 0
       const chunks: Buffer[] = []
@@ -900,12 +1007,39 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
         typeof method !== "string"
       )
         throw fail("SERVICE_PROTOCOL_MISMATCH", "The service and SDK roots or protocol differ.")
+      if (
+        !Number.isSafeInteger(body.deadline) ||
+        Number(body.deadline) > Date.now() + consumerServiceWaitBudget(method)
+      )
+        throw fail(
+          "INVALID_ARGUMENT",
+          "The consumer service deadline is outside the supported operation budget.",
+        )
+      if (
+        typeof body.can_authorize !== "boolean" ||
+        (body.can_authorize && method !== "contentSearch")
+      )
+        throw fail(
+          "INVALID_ARGUMENT",
+          "Only a content-search request can declare authorization presentation.",
+        )
+      const deadline = Number(body.deadline)
+      if (deadline <= Date.now())
+        throw fail("SERVICE_WAIT_TIMEOUT", "The local service request arrived after its deadline.")
+      deadlineTimer = setTimeout(() => {
+        send(
+          undefined,
+          fail("SERVICE_WAIT_TIMEOUT", "The local service wait reached its deadline."),
+        )
+        foreground.abort()
+      }, deadline - Date.now())
+      deadlineTimer.unref()
       if (method === "status") {
         send(status())
         return
       }
       if (method === "results") {
-        send({ results: summaries })
+        send({ results: summaries, projections: [...projections.values()] })
         return
       }
       if (method === "stop") {
@@ -922,12 +1056,56 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
         send({ results: await Promise.all(selected.map(syncLibrary)) })
         return
       }
-      const result = await remoteOperation(method, body.input, () => !res.destroyed)
+      const onAuthorize = body.can_authorize
+        ? async (presentation: McpAuthorizationRequest) => {
+            if (foreground.signal.aborted || presentation.signal.aborted || terminal)
+              throw fail("MCP_AUTH_CANCELLED", "The foreground authorization owner has closed.")
+            if (closeAuthorization)
+              throw fail(
+                "SERVICE_PROTOCOL_MISMATCH",
+                "A request already has an active authorization presentation.",
+              )
+            const presentationId = randomUUID()
+            const close = () => {
+              if (closeAuthorization !== close) return
+              closeAuthorization = undefined
+              presentation.signal.removeEventListener("abort", close)
+              write({ type: "authorization-close", presentation_id: presentationId })
+            }
+            closeAuthorization = close
+            presentation.signal.addEventListener("abort", close, { once: true })
+            if (
+              !write({
+                type: "authorization-open",
+                presentation_id: presentationId,
+                url: presentation.url,
+                deadline: presentation.deadline,
+              })
+            ) {
+              close()
+              throw fail(
+                "MCP_AUTH_CANCELLED",
+                "The foreground authorization connection has closed.",
+              )
+            }
+            // A flushed event means presented. Core owns the callback listener,
+            // credential commit, last-waiter cancellation and authorization epoch.
+          }
+        : undefined
+      const result = await remoteOperation(
+        method,
+        body.input,
+        () => !res.destroyed && !res.writableEnded && !foreground.signal.aborted,
+        { signal: foreground.signal, deadline, onAuthorize },
+      )
       handoff = result.local_reservation
       if (res.destroyed && handoff) await distribution.release(handoff)
       else send(result)
     } catch (error) {
       send(undefined, error)
+    } finally {
+      clearTimeout(deadlineTimer)
+      closeAuthorization?.()
     }
   }
   function stop(): Promise<void> {

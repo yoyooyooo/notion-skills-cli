@@ -259,11 +259,11 @@ There is one accepted version of each contract and one real-file content Store.
 | `commitLocalSelection` | Atomically turn an unexpired candidate into accepted instance pins |
 | `releaseLocalSelection` | Cancel a candidate, or close the instance while preserving its bounded recovery window |
 | `readCandidateSnapshot` | Read existing explicit-discovery facts, original observation times and denials; never a Default admission source or remote fallback |
-| `serviceStatus`, `serviceSync` | Inspect the independent service or explicitly request observation and complete Default installation |
+| `serviceStatus`, `serviceSync` | Inspect the independent service or explicitly request observation and complete Default installation; report S projection conflicts/failures separately from valid V |
 | `resolveLibrary` | Request actual root/table verification through the service |
 | `listCatalog`, `listSkills` | Explicit remote discovery, with existing coverage and bounded pagination; an explicit offline option reads only existing facts |
 | `readSkill`, `listSkill` | Fixed installed selections read locally without RPC; current selections and declared missing-byte acquisition use the service |
-| `resolveReference` | Resolve a relative reference using its exact fixed containing File ref |
+| `resolveReference` | Resolve from its exact fixed containing File locally; only an explicit current cross-member Source relation can request the service |
 | `consume` | Contract 2 complete instruction graph, real local root paths and immutable Requires bindings |
 | `readResources` | Contract 2 bounded read of exact selected resources; installed bytes stay local, declared missing bytes use the service |
 | `decodeConsumeResult`, `decodeResourceReadResult` | Validate the corresponding proof without network work |
