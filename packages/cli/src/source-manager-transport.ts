@@ -5,10 +5,15 @@ import { lstat, open, realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import { isAbsolute, join, resolve } from "node:path"
 import { Schema } from "effect"
-import { fail, property } from "../../core/src/model.ts"
+import { fail, property, SkillsError } from "../../core/src/model.ts"
 import type { CurrentSourceSyncRequest } from "../../core/src/shared-current-source-sync-model.ts"
 import type { SourceMaterializationRequest } from "../../core/src/shared-source-materialization-model.ts"
 import type { OperationOptions } from "./operation-runtime.ts"
+import {
+  sourceAdministrationSourceId,
+  type SourceAdministrationRequest,
+} from "./source-manager-administration.ts"
+import { sourceManagerRecoveryDetails } from "./source-manager-recovery.ts"
 
 const Library = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u),
@@ -42,6 +47,11 @@ export type SourceManagerCommand =
       readonly version: 1
       readonly action: "sync"
       readonly input: CurrentSourceSyncRequest & { readonly library: string }
+    }
+  | {
+      readonly version: 1
+      readonly action: "admin"
+      readonly input: SourceAdministrationRequest
     }
 
 /** Credentials and manager bindings use private regular files, never shell fragments. */
@@ -131,8 +141,30 @@ export async function sourceManagerBinding(
   return binding
 }
 
-/** Cancellation ends the foreground wait. It never terminates an accepted writer. */
+/** Administrative errors retain the requested intent separately from any older pending intent. */
 export async function invokeSourceManager(
+  command: SourceManagerCommand,
+  binding: SourceManagerBinding,
+  options: OperationOptions,
+): Promise<unknown> {
+  try {
+    return await dispatchSourceManager(command, binding, options)
+  } catch (error) {
+    if (command.action !== "admin" || !(error instanceof SkillsError)) throw error
+    throw fail(
+      error.code,
+      error.message,
+      sourceManagerRecoveryDetails({
+        ...property(error.details),
+        requested_operation_id: command.input.operation_id,
+        requested_source_id: sourceAdministrationSourceId(command.input),
+      }),
+    )
+  }
+}
+
+/** Cancellation ends the foreground wait. It never terminates an accepted writer. */
+async function dispatchSourceManager(
   command: SourceManagerCommand,
   binding: SourceManagerBinding,
   options: OperationOptions,
@@ -261,7 +293,11 @@ export async function invokeSourceManager(
           const error = property(reply.error)
           if (typeof error.code !== "string" || typeof error.message !== "string")
             throw new Error("invalid manager error")
-          throw fail(error.code, error.message, { phase: "outcome_unknown", request_id: requestId })
+          throw fail(error.code, error.message, {
+            ...(command.action === "admin" ? sourceManagerRecoveryDetails(error.details) : {}),
+            phase: "outcome_unknown",
+            request_id: requestId,
+          })
         }
         finish(undefined, reply.result)
       } catch (error) {

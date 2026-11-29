@@ -56,6 +56,31 @@ of the recovery contract. Replacing it cannot release unfinished remote work.
 Existing standalone CLI installations without a manager binding retain their
 explicit management commands; a configured client must use its designated writer.
 
+## Administer a bound Source
+
+The ordinary `ctl library source apply`, `refresh`, `enable`, `disable`, `remove`,
+`takeover` and `restore-follow` commands also dispatch through the configured
+manager. Keep using their public command arguments, including `--dry-run`,
+`--operation`, `--resume` and `--supersede`. The CLI resolves the Library and reads
+an apply declaration locally, then sends validated business data as one bounded
+request. It never asks the manager to open a client path or inherit client settings.
+
+The manager checks the actual declaration's Source ID, or the exact selected
+Source ID for another action, against its configured allowlist. It retains its
+original Store, generation, credentials, writer guard and finite-intent readback.
+Admin actions use the configured full budget; caller limits can only reduce it.
+The existing 64 KiB envelope limit also applies to complete apply declarations.
+An unavailable, incompatible or rejecting manager fails without local fallback.
+
+A lost response does not prove that a change failed. Read the current operation
+and resume its same `--operation` through this manager and original Store. Do not
+remove the binding or start a second writer to retry the request.
+Administrative failures retain safe recovery fields such as the pending `operation_id`,
+owner, next step and budget. `requested_operation_id` identifies this caller's
+intent, including an automatically generated ID, and can differ from the older
+pending `operation_id`. A transport `request_id` is a delivery identity, not a
+replacement for either finite intent.
+
 ## What Notion retains
 
 Materialization uses the existing Skills, Files, Sources and Records contract.

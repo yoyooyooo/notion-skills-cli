@@ -1,3 +1,4 @@
+import { SkillsError, property } from "../../core/src/model.ts"
 import { afterAll, expect, test } from "bun:test"
 import { mkdtemp, writeFile, access, readFile, realpath } from "node:fs/promises"
 import { join } from "node:path"
@@ -166,4 +167,96 @@ test("pre-dispatch cancellation does not start a manager", async () => {
     invokeSourceManager(input, f.binding, { ...f.options, signal: controller.signal }),
   ).rejects.toMatchObject({ code: "CANCELLED", details: { phase: "not_dispatched" } })
   await expect(access(marker)).rejects.toMatchObject({ code: "ENOENT" })
+})
+
+test("admin transport preserves complete operations and resume intent without inheriting client settings", async () => {
+  const f = await fixture(
+    "respond({command:request.command,token:process.env.NOTION_API_TOKEN??null,extra:process.env.EXTRA_CLIENT_VALUE??null});",
+  )
+  const command: SourceManagerCommand = {
+    version: 1,
+    action: "admin",
+    input: {
+      library,
+      operation_id: "takeover-memory-main",
+      mode: "resume",
+      dry_run: false,
+      operation: {
+        kind: "file",
+        sourceId: "fixture-source",
+        selection: {
+          source_path: "skills/quoted '$variable' $(literal)/SKILL.md",
+          skill_id: "fixture-skill",
+          file_id: "fixture-main",
+          action: { kind: "takeover", to: "native" },
+        },
+      },
+      limits: { requests: 30 },
+    },
+  }
+  expect(await invokeSourceManager(command, f.binding, f.options)).toEqual({
+    command,
+    token: null,
+    extra: null,
+  })
+})
+
+test("admin error receipts preserve the conflicting intent and budget separately from the caller request", async () => {
+  const budget = {
+    limits: { requests: 20, bytes: 4096, duration_ms: 5000 },
+    attempts: 2,
+    request_bytes: 100,
+    response_bytes: 200,
+    elapsed_ms: 5.25,
+    exhausted: null,
+    byte_overshoot: 0,
+    byte_policy: "finish_admitted_response",
+    byte_units: "payload_bytes_excluding_http_tls_framing",
+    maximum_in_flight: 1,
+  }
+  const error = {
+    code: "CURRENT_OPERATION_PENDING",
+    message: "Resume the original Source action.",
+    details: {
+      operation_id: "older-intent",
+      owner: { kind: "source", id: "fixture-source" },
+      next: "resume_original_source_action",
+      budget,
+      credentials: { NOTION_API_TOKEN: "never-forward-this" },
+    },
+  }
+  const f = await fixture(
+    `process.stdout.write(JSON.stringify({version:1,request_id:request.request_id,execution_id:request.execution_id,library:request.library,ok:false,error:${JSON.stringify(error)}}));`,
+  )
+  const command: SourceManagerCommand = {
+    version: 1,
+    action: "admin",
+    input: {
+      library,
+      operation_id: "caller-intent",
+      mode: "apply",
+      dry_run: false,
+      operation: { kind: "disable", sourceId: "fixture-source" },
+    },
+  }
+  const failure = await invokeSourceManager(command, f.binding, f.options).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  expect(failure).toBeInstanceOf(SkillsError)
+  if (!(failure instanceof SkillsError)) throw new Error("Expected the manager failure")
+  expect(failure).toMatchObject({
+    code: "CURRENT_OPERATION_PENDING",
+    details: {
+      operation_id: "older-intent",
+      owner: { kind: "source", id: "fixture-source" },
+      requested_operation_id: "caller-intent",
+      requested_source_id: "fixture-source",
+      next: "resume_original_source_action",
+      budget,
+      phase: "outcome_unknown",
+    },
+  })
+  expect(typeof property(failure.details).request_id).toBe("string")
+  expect(JSON.stringify(failure.details)).not.toContain("never-forward-this")
 })

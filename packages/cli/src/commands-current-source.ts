@@ -1,6 +1,11 @@
 import { materializeSource } from "./management.ts"
 import { discoverSourceMembers } from "./sdk.ts"
 import { runSourceManagerEntry } from "./source-manager-entry.ts"
+import { sourceManagerBinding, invokeSourceManager } from "./source-manager-transport.ts"
+import {
+  decodeSourceAdministrationRequest,
+  runSourceAdministration,
+} from "./source-manager-administration.ts"
 import { decodeSourceMaterializationRequest } from "../../core/src/shared-source-materialization-model.ts"
 import { ByteSize, Crypto, Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
@@ -8,19 +13,9 @@ import { libraryId } from "../../core/src/catalog.ts"
 import { defineCommand, exclusiveFlags, withConstraints } from "../../core/src/command-schema.ts"
 import { lstatNoFollow } from "../../core/src/local-locks.ts"
 import { fail, SkillsError } from "../../core/src/model.ts"
-import { Notion } from "../../core/src/notion.ts"
-import { withCurrentInvocationBudget } from "../../core/src/shared-current-invocation.ts"
 import { validateCurrentSourceId } from "../../core/src/shared-current-source.ts"
 import { validateCurrentSourceInput } from "../../core/src/shared-current-source-input.ts"
-import { queryCurrentSourceManagement } from "../../core/src/shared-current-source-management.ts"
-import { applyCurrentSource } from "../../core/src/shared-current-source-write.ts"
 import { CurrentSourceFileRequestSchema } from "../../core/src/shared-current-source-file-input.ts"
-import { changeCurrentSourceFileAuthority } from "../../core/src/shared-current-source-file.ts"
-import {
-  changeCurrentSourceEnabled,
-  removeCurrentSource,
-} from "../../core/src/shared-current-source-lifecycle.ts"
-import { loadSharedLibrary } from "../../core/src/shared-library.ts"
 import { emit, requiredSingleton, singleton, switchFlag } from "./command-options.ts"
 import { selectCurrentWriteMode } from "./current-write-options.ts"
 import {
@@ -223,68 +218,54 @@ function runCurrentSource(options: SourceOptions, request: SourceRequest) {
               ),
             }
           : request
-    const invocation = yield* withCurrentInvocationBudget(
-      Effect.gen(function* () {
-        const library = yield* loadSharedLibrary(yield* libraryId(options.library))
-        const operation =
-          selected.operation ??
-          (yield* (yield* Crypto.Crypto)
-            .randomUUIDv4()
-            .pipe(
-              Effect.mapError(() =>
-                fail("CRYPTO_ERROR", "Cannot identify the current Source intent."),
-              ),
-            ))
-        const intent = { operation_id: operation, mode: selected.mode, dry_run: options.dryRun }
-        const result = yield* Effect.gen(function* () {
-          switch (validatedRequest.kind) {
-            case "apply":
-              return yield* applyCurrentSource(library, {
-                ...intent,
-                declaration: validatedRequest.declaration,
-              })
-            case "refresh": {
-              const current = yield* queryCurrentSourceManagement(
-                library,
-                validatedRequest.sourceId,
-              )
-              if (current === undefined)
-                return yield* Effect.fail(
-                  fail("CURRENT_SOURCE_MISSING", "No current Source has this stable identity.", {
-                    source_id: validatedRequest.sourceId,
-                    next: "Use source apply with a complete declaration to create this Source.",
-                  }),
-                )
-              return yield* applyCurrentSource(library, {
-                ...intent,
-                declaration: current.declaration,
-              })
-            }
-            case "enable":
-            case "disable":
-              return yield* changeCurrentSourceEnabled(library, {
-                ...intent,
-                source_id: validatedRequest.sourceId,
-                enabled: validatedRequest.kind === "enable",
-              })
-            case "remove":
-              return yield* removeCurrentSource(library, {
-                ...intent,
-                source_id: validatedRequest.sourceId,
-              })
-            case "file":
-              return yield* changeCurrentSourceFileAuthority(library, {
-                ...intent,
-                source_id: validatedRequest.sourceId,
-                ...validatedRequest.selection,
-              })
-          }
-        })
-        return { ...result, request_metrics: (yield* Notion).requestMetrics?.() }
+    const operation =
+      selected.operation ??
+      (yield* (yield* Crypto.Crypto)
+        .randomUUIDv4()
+        .pipe(
+          Effect.mapError(() => fail("CRYPTO_ERROR", "Cannot identify the current Source intent.")),
+        ))
+    const library = yield* libraryId(options.library)
+    const input = yield* checked(() =>
+      decodeSourceAdministrationRequest({
+        library,
+        operation_id: operation,
+        mode: selected.mode,
+        dry_run: options.dryRun,
+        operation: validatedRequest,
+        limits: selected.limits,
       }),
-      selected.limits,
     )
-    yield* emit({ ...invocation.result, budget: invocation.budget })
+    const transport = { env: process.env, cwd: process.cwd() }
+    const binding = yield* Effect.tryPromise({
+      try: () => sourceManagerBinding(transport),
+      catch: (error) =>
+        error instanceof SkillsError ? error : invalid("The Source manager binding failed."),
+    })
+    const result =
+      binding === undefined
+        ? yield* runSourceAdministration(input)
+        : yield* Effect.tryPromise({
+            try: (signal) =>
+              invokeSourceManager({ version: 1, action: "admin", input }, binding, {
+                ...transport,
+                signal,
+              }),
+            catch: (error) =>
+              error instanceof SkillsError ? error : invalid("The Source manager request failed."),
+          })
+    if (result === null || typeof result !== "object" || Array.isArray(result))
+      return yield* Effect.fail(
+        fail(
+          "SOURCE_MANAGER_RESPONSE_INVALID",
+          "The Source manager returned no administration result.",
+          {
+            phase: "outcome_unknown",
+            requested_operation_id: input.operation_id,
+          },
+        ),
+      )
+    yield* emit(result)
   })
 }
 
@@ -518,7 +499,7 @@ export const restoreFollowCurrentSourceCommand = defineCommand(
 
 export const currentSourceCommand = defineCommand("source").pipe(
   Command.withDescription(
-    "Manage current Source declarations, eligibility and exact file authority through finite intents; remove only unreferenced Sources.",
+    "Manage current Source declarations, eligibility and exact file authority through finite intents; remove only unreferenced Sources. A configured manager receives these actions with the same operation, dry-run and resume controls; it never falls back to a local writer.",
   ),
   Command.withSubcommands([
     materializeCurrentSourceCommand,

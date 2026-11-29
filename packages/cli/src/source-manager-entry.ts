@@ -8,6 +8,12 @@ import { fail, SkillsError } from "../../core/src/model.ts"
 import { SourceMaterializationRequestSchema } from "../../core/src/shared-source-materialization-model.ts"
 import { runBoundSourceManagerCommand } from "./source-manager-runtime.ts"
 import { readSourceManagerJson } from "./source-manager-transport.ts"
+import { sourceManagerRecoveryDetails } from "./source-manager-recovery.ts"
+import {
+  SourceAdministrationRequestSchema,
+  decodeSourceAdministrationRequest,
+  sourceAdministrationSourceId,
+} from "./source-manager-administration.ts"
 
 const Positive = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))
 const Budget = Schema.Struct({ max_requests: Positive, max_bytes: Positive, timeout_ms: Positive })
@@ -68,6 +74,11 @@ const Envelope = Schema.Struct({
       input: SourceMaterializationRequestSchema,
     }),
     Schema.Struct({ version: Schema.Literal(1), action: Schema.Literal("sync"), input: SyncInput }),
+    Schema.Struct({
+      version: Schema.Literal(1),
+      action: Schema.Literal("admin"),
+      input: SourceAdministrationRequestSchema,
+    }),
   ]),
 })
 const Credentials = Schema.Struct({
@@ -178,7 +189,9 @@ export async function runSourceManagerEntry(configPath: string): Promise<void> {
     const sources =
       request.command.action === "materialize"
         ? [request.command.input.target.source_id]
-        : request.command.input.source_ids
+        : request.command.action === "admin"
+          ? [sourceAdministrationSourceId(request.command.input)]
+          : request.command.input.source_ids
     if (sources.some((source) => !config.sources.includes(source)))
       throw fail(
         "SOURCE_MANAGER_SCOPE_MISMATCH",
@@ -256,35 +269,44 @@ export async function runSourceManagerEntry(configPath: string): Promise<void> {
     }
     const selectedBudget =
       config.budgets[
-        request.command.action === "sync" ? (request.command.input.mode ?? "changed") : "changed"
+        request.command.action === "sync"
+          ? (request.command.input.mode ?? "changed")
+          : request.command.action === "admin"
+            ? "full"
+            : "changed"
       ]
     const limits = {
       requests: selectedBudget.max_requests,
       bytes: selectedBudget.max_bytes,
       duration_ms: selectedBudget.timeout_ms,
     }
+    const requestedLimits =
+      request.command.action === "materialize" ? undefined : request.command.input.limits
+    const boundedLimits = {
+      requests: Math.min(requestedLimits?.requests ?? limits.requests, limits.requests),
+      bytes: Math.min(requestedLimits?.bytes ?? limits.bytes, limits.bytes),
+      duration_ms: Math.min(requestedLimits?.duration_ms ?? limits.duration_ms, limits.duration_ms),
+    }
     const command =
-      request.command.action === "materialize"
-        ? request.command
-        : {
+      request.command.action === "sync"
+        ? {
             ...request.command,
             input: {
               ...request.command.input,
               manager_id: "mini-upstream-sync",
               execution_id: config.generation.inventory_sha256,
-              limits: {
-                requests: Math.min(
-                  request.command.input.limits?.requests ?? limits.requests,
-                  limits.requests,
-                ),
-                bytes: Math.min(request.command.input.limits?.bytes ?? limits.bytes, limits.bytes),
-                duration_ms: Math.min(
-                  request.command.input.limits?.duration_ms ?? limits.duration_ms,
-                  limits.duration_ms,
-                ),
-              },
+              limits: boundedLimits,
             },
           }
+        : request.command.action === "admin"
+          ? {
+              ...request.command,
+              input: {
+                ...decodeSourceAdministrationRequest(request.command.input),
+                limits: boundedLimits,
+              },
+            }
+          : request.command
     const result = await runBoundSourceManagerCommand(
       command,
       { env },
@@ -299,7 +321,13 @@ export async function runSourceManagerEntry(configPath: string): Promise<void> {
         ok: false,
         error:
           error instanceof SkillsError
-            ? { code: error.code, message: error.message }
+            ? {
+                code: error.code,
+                message: error.message,
+                ...(request.command.action === "admin"
+                  ? { details: sourceManagerRecoveryDetails(error.details) }
+                  : {}),
+              }
             : {
                 code: "SOURCE_MANAGER_FAILED",
                 message: "The configured manager could not complete this request.",

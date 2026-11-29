@@ -244,7 +244,7 @@ const operations = (snapshot: ReturnType<typeof databaseSnapshot>) =>
 const intent = (row: PendingRow) => object(row.payload.intent)
 const operationOwner = (row: PendingRow) => object(intent(row).owner)
 
-async function fixture(name: string, memberPatch = false) {
+async function fixture(name: string, memberPatch = false, administration = false) {
   const out = join(evidence, name)
   await mkdir(out, { mode: 0o700 })
   const facts = helper.materializationServiceFacts(sample, git.url, "source-only")
@@ -301,7 +301,7 @@ async function fixture(name: string, memberPatch = false) {
   }
   const service = await helper.startSdkSourceFixture(facts.sample, join(out, "source-http.jsonl"), {
     allowCurrentWrites: true,
-    forbidProjectionWrites: true,
+    forbidProjectionWrites: !administration,
   })
   const roots = {
     home: join(out, "state"),
@@ -541,9 +541,10 @@ async function fixture(name: string, memberPatch = false) {
       }
       expect(new Set(processes.map((entry) => entry.pid)).size).toBe(processes.length)
       expect(service.unexpected).toEqual([])
-      expect(
-        service.requests.filter((row: { projection_write?: boolean }) => row.projection_write),
-      ).toEqual([])
+      if (!administration)
+        expect(
+          service.requests.filter((row: { projection_write?: boolean }) => row.projection_write),
+        ).toEqual([])
     })())
   return {
     out,
@@ -552,6 +553,7 @@ async function fixture(name: string, memberPatch = false) {
     library,
     roots,
     env,
+    config,
     candidate,
     lookup,
     requestFor,
@@ -956,3 +958,245 @@ test(
     }),
   180_000,
 )
+
+test("bound public Source administration uses the fixed writer for takeover, apply and disable", async () => {
+  const f = await fixture("public-administration", false, true)
+  try {
+    expect((await f.run("seed")).status).toBe("ready")
+    const client = join(f.out, "client")
+    const clientRoots = {
+      NTN_SKILLS_HOME: join(client, "state"),
+      NTN_SKILLS_CONFIG_HOME: join(client, "config"),
+      NTN_SKILLS_CACHE_HOME: join(client, "cache"),
+      NTN_SKILLS_SCHEDULER_ROOT: join(client, "scheduler"),
+    }
+    for (const path of Object.values(clientRoots))
+      await mkdir(path, { recursive: true, mode: 0o700 })
+    const wrapper = join(client, "manager")
+    const managerEnv = {
+      PATH: `${dirname(runtime)}:${dirname(gitExecutable)}:/usr/bin:/bin`,
+      LANG: "en_US.UTF-8",
+      NTN_SKILLS_HOME: f.roots.home,
+      NTN_SKILLS_CONFIG_HOME: f.roots.config_home,
+      NTN_SKILLS_CACHE_HOME: f.roots.cache_home,
+    }
+    await writeFile(
+      wrapper,
+      `#!${runtime}
+import { spawn } from "node:child_process";
+const child = spawn(${JSON.stringify(runtime)}, ${JSON.stringify([cli, "ctl", "library", "source", "manager", "--config", f.config])}, {stdio:"inherit", env:${JSON.stringify(managerEnv)}});
+child.on("error",()=>{process.exitCode=1});
+child.on("exit",code=>{process.exitCode=code??1});
+`,
+      { mode: 0o700 },
+    )
+    const bindingPath = join(clientRoots.NTN_SKILLS_CONFIG_HOME, "source-manager.json")
+    const binding = {
+      version: 1,
+      kind: "local",
+      library: f.library.library_id,
+      execution_id: inventorySha,
+      command: wrapper,
+    }
+    await save(bindingPath, binding)
+    const clientEnv = {
+      PATH: `${dirname(runtime)}:${dirname(gitExecutable)}:/usr/bin:/bin`,
+      NOTION_API_TOKEN: "public-client-credential",
+      NOTION_API_BASE_URL: f.service.origin,
+      ...clientRoots,
+    }
+    const invoke = async (
+      label: string,
+      args: string[],
+      success = true,
+    ): Promise<Record<string, unknown>> => {
+      const command = [cli, "ctl", "library", "source", ...args]
+      const result = await execute(runtime, command, {
+        cwd: client,
+        env: clientEnv,
+        timeout: 180_000,
+        maxBuffer: 4_194_304,
+      }).then(
+        (value) => ({ code: 0, stdout: value.stdout, stderr: value.stderr }),
+        (error: unknown) => {
+          assert.ok(error instanceof Error && "stdout" in error && "stderr" in error)
+          return { code: 1, stdout: String(error.stdout), stderr: String(error.stderr) }
+        },
+      )
+      await save(join(f.out, "admin-" + label + ".json"), { command, ...result })
+      expect(result.code, result.stdout + result.stderr).toBe(success ? 0 : 1)
+      return success ? object(JSON.parse(result.stdout)) : { error: result.stdout + result.stderr }
+    }
+    const scope = ["--library", f.library.library_id]
+    const writes = () =>
+      f.service.requests.filter((row: { semantic_write?: boolean }) => row.semantic_write).length
+    let before = writes()
+    const rejectedRequestCount = f.service.requests.length
+    const rejectedStore = databaseSnapshot(join(f.roots.home, "state.sqlite"))
+    expect(
+      await invoke("foreign-source", ["disable", "outside-manager-scope", ...scope], false),
+    ).toMatchObject({ error: expect.stringContaining("SOURCE_MANAGER_SCOPE_MISMATCH") })
+    expect(
+      await invoke(
+        "foreign-library",
+        ["disable", f.facts.source_id, "--library", "00000000-0000-4000-8000-0000000fffee"],
+        false,
+      ),
+    ).toMatchObject({ error: expect.stringContaining("SOURCE_MANAGER_SCOPE_MISMATCH") })
+    await save(bindingPath, { ...binding, execution_id: "c".repeat(64) })
+    expect(
+      await invoke("wrong-generation", ["disable", f.facts.source_id, ...scope], false),
+    ).toMatchObject({ error: expect.stringContaining("SOURCE_MANAGER_RESPONSE_INVALID") })
+    await save(bindingPath, binding)
+    expect(f.service.requests).toHaveLength(rejectedRequestCount)
+    expect(databaseSnapshot(join(f.roots.home, "state.sqlite"))).toEqual(rejectedStore)
+    expect(
+      await invoke(
+        "absent-resume",
+        ["disable", f.facts.source_id, ...scope, "--operation", "missing-intent", "--resume"],
+        false,
+      ),
+    ).toMatchObject({ error: expect.stringContaining("CURRENT_OPERATION_NOT_FOUND") })
+    expect(
+      await invoke(
+        "exhausted-budget",
+        ["disable", f.facts.source_id, ...scope, "--max-requests", "1"],
+        false,
+      ),
+    ).toMatchObject({
+      error: expect.stringContaining("requested_operation_id"),
+    })
+    expect(writes()).toBe(before)
+
+    const skill = f.service.notion.skills.find(
+      (row: unknown) =>
+        rich(row, f.library.skills.property_ids["Skill ID"]) === f.candidate.expected_skill_id,
+    )
+    assert.ok(skill)
+    const fileId = rich(skill, f.library.skills.property_ids["Main File ID"])
+    const takeover = [
+      "takeover",
+      f.facts.source_id,
+      f.candidate.member_key + "/SKILL.md",
+      "--skill-id",
+      f.candidate.expected_skill_id,
+      "--file-id",
+      fileId,
+      "--as",
+      "native",
+      ...scope,
+    ]
+    expect(await invoke("takeover-preview", [...takeover, "--dry-run"])).toMatchObject({
+      status: "inspected",
+      remote_writes: 0,
+    })
+    expect(writes()).toBe(before)
+    expect(await invoke("takeover", [...takeover, "--operation", "admin-takeover"])).toMatchObject({
+      status: "applied",
+      action: "takeover",
+      file_id: fileId,
+    })
+    expect(JSON.parse(rich(skill, f.library.skills.property_ids.Content)).kind).toBe("native")
+    expect(rich(skill, f.library.skills.property_ids["Main File ID"])).toBe(fileId)
+    before = writes()
+    expect(
+      await invoke("takeover-repeat", [...takeover, "--operation", "admin-takeover-repeat"]),
+    ).toMatchObject({ status: "unchanged" })
+    expect(writes()).toBe(before)
+
+    const source = f.service.notion.sources.find(
+      (row: { id: string }) => row.id === f.facts.source_page_id,
+    )
+    assert.ok(source)
+    const properties = f.library.sources.property_ids
+    const declaration = {
+      version: 1,
+      definition: {
+        version: 1,
+        source_id: f.facts.source_id,
+        name: "Admin selected source",
+        description: rich(source, properties.Description),
+        enabled: true,
+        policy: "manual",
+        adapter: { type: "git", url: git.url, ref: "main" },
+        selection: JSON.parse(rich(source, properties.Selection)),
+        options: JSON.parse(rich(source, properties.Options)),
+      },
+      contributions: JSON.parse(rich(source, properties.Contributions)),
+    }
+    const declarationPath = join(client, "source.json")
+    await save(declarationPath, declaration)
+    const foreignDeclarationPath = join(client, "foreign-source.json")
+    await save(foreignDeclarationPath, {
+      ...declaration,
+      definition: { ...declaration.definition, source_id: "outside-manager-scope" },
+    })
+    expect(
+      await invoke("foreign-apply", ["apply", foreignDeclarationPath, ...scope], false),
+    ).toMatchObject({ error: expect.stringContaining("SOURCE_MANAGER_SCOPE_MISMATCH") })
+    expect(writes()).toBe(before)
+    expect(
+      await invoke("apply-preview", ["apply", declarationPath, ...scope, "--dry-run"]),
+    ).toMatchObject({ status: "inspected", remote_writes: 0 })
+    expect(writes()).toBe(before)
+    const originalBody = f.service.notion.bodies[skill.id]
+    expect(
+      await invoke("apply", ["apply", declarationPath, ...scope, "--operation", "admin-apply"]),
+    ).toMatchObject({ status: "applied" })
+    expect(JSON.parse(rich(skill, f.library.skills.property_ids.Content)).kind).toBe("native")
+    expect(f.service.notion.bodies[skill.id]).toBe(originalBody)
+    expect(rich(source, properties.Contributions)).toContain('"SKILL.md"')
+
+    const disabled = await invoke("disable", [
+      "disable",
+      f.facts.source_id,
+      ...scope,
+      "--operation",
+      "admin-disable",
+      "--max-requests",
+      "9000",
+    ])
+    expect(field(source, properties.Enabled).checkbox).toBe(false)
+    expect(object(object(disabled.budget).limits).requests).toBe(2000)
+    before = writes()
+    expect(
+      await invoke("disable-repeat", [
+        "disable",
+        f.facts.source_id,
+        ...scope,
+        "--operation",
+        "admin-disable-repeat",
+        "--max-requests",
+        "1500",
+      ]),
+    ).toMatchObject({ status: "unchanged", budget: { limits: { requests: 1500 } } })
+    expect(writes()).toBe(before)
+    const standalone = await execute(
+      runtime,
+      [
+        cli,
+        "ctl",
+        "library",
+        "source",
+        "enable",
+        f.facts.source_id,
+        ...scope,
+        "--operation",
+        "standalone-enable",
+      ],
+      {
+        cwd: f.out,
+        env: f.env,
+        timeout: 180_000,
+        maxBuffer: 4_194_304,
+      },
+    )
+    await save(join(f.out, "standalone-enable.json"), standalone)
+    expect(JSON.parse(standalone.stdout)).toMatchObject({ status: "applied" })
+    expect(field(source, properties.Enabled).checkbox).toBe(true)
+    expect(operations(await f.snapshot("admin-complete"))).toEqual([])
+    results.push({ name: "public-administration", status: "passed", evidence: f.out })
+  } finally {
+    await f.close()
+  }
+}, 360_000)

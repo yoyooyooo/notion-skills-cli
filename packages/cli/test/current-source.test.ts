@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect } from "effect"
 import { Command } from "effect/cli"
-import { mkdtemp, realpath, symlink, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { commandSchema, selectCommand } from "../../core/src/command-schema.ts"
@@ -299,4 +299,69 @@ test("Source file commands reject incomplete identities, unsafe paths and unsupp
     ).rejects.toThrow()
   expect(f.calls).toEqual([])
   expect(f.pages.size).toBe(0)
+})
+
+test("bound CLI unknown responses retain an automatically generated intent without entering the local writer", async () => {
+  const directory = await root(),
+    f = currentWriteFixture(directory)
+  const manager = join(directory, "manager"),
+    captured = join(directory, "request.json")
+  const binding = join(directory, "source-manager.json")
+  await writeFile(
+    manager,
+    `#!${process.execPath}
+import { writeFile } from "node:fs/promises";
+let text=""; for await (const chunk of process.stdin) text+=chunk;
+const request=JSON.parse(text);
+await writeFile(${JSON.stringify(captured)}, JSON.stringify(request));
+process.stdout.write("{}");
+`,
+    { mode: 0o700 },
+  )
+  await writeFile(
+    binding,
+    JSON.stringify({
+      version: 1,
+      kind: "local",
+      library: library.library_id,
+      execution_id: "a".repeat(64),
+      command: manager,
+    }),
+    { mode: 0o600 },
+  )
+  const previous = process.env.NTN_SKILLS_SOURCE_MANAGER_BINDING
+  process.env.NTN_SKILLS_SOURCE_MANAGER_BINDING = binding
+  try {
+    const failure = await f
+      .run(
+        Command.runWith(currentSourceCommand, { version: "0" })([
+          "disable",
+          "team-skills",
+          "--library",
+          library.library_id,
+        ]),
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+    const request = property(JSON.parse(await readFile(captured, "utf8")))
+    const input = property(property(request.command).input)
+    expect(input.operation_id).toMatch(/^[a-f0-9-]{36}$/u)
+    expect(failure).toMatchObject({
+      code: "SOURCE_MANAGER_RESPONSE_INVALID",
+      details: {
+        phase: "outcome_unknown",
+        request_id: request.request_id,
+        requested_operation_id: input.operation_id,
+        requested_source_id: "team-skills",
+      },
+    })
+    expect(request.request_id).not.toBe(input.operation_id)
+    expect(f.calls).toEqual([])
+    expect(f.pages.size).toBe(0)
+  } finally {
+    if (previous === undefined) delete process.env.NTN_SKILLS_SOURCE_MANAGER_BINDING
+    else process.env.NTN_SKILLS_SOURCE_MANAGER_BINDING = previous
+  }
 })
