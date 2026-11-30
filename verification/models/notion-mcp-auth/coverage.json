@@ -14,7 +14,7 @@
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
     "packages/cli/src/consumer-service.ts": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
-    "packages/cli/src/sdk.ts": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545",
+    "packages/cli/src/sdk.ts": "21a9935892742a04fe579a7dafa64aeb0efb09a5d5400932c84d4ea2ebb1ca4c",
     "packages/cli/test/consumer-service-client.node.test.ts": "932ea69fc3d94eb212cbf21d29f309360db71bb033a8bfadc374243e4fd02cfd",
     "packages/core/test/sdk-mcp-search.node.test.ts": "f7246d89039f6a0111a8a0b90fd038dae81337e584e7e1cecffe31fe7236b3e0"
   },
@@ -787,9 +787,9 @@
       {
         "path": "packages/cli/src/sdk.ts",
         "before": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
-        "after": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545"
+        "after": "21a9935892742a04fe579a7dafa64aeb0efb09a5d5400932c84d4ea2ebb1ca4c"
       }
     ],
-    "scope": "The two public local selection commit/release functions now report the existing zero-request metrics snapshot once in finally, after their unchanged Store operation settles, including rejection. Return values, errors, reservation/pin transitions, GC barriers and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression and existing installed package case check successful and failed calls, callback counts, and zero HTTP/IPC. This updates only the reviewed SDK input identity; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
+    "scope": "The two public local selection commit/release functions report the existing zero-request metrics snapshot once in finally after the unchanged Store operation settles, including rejection. The current serviceSync producer reports null once in finally because its shared daemon observation and preparation work has no per-invocation request attribution; it does not claim zero remote work. Return values, errors, reservation/pin transitions, GC barriers, IPC protocol and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression checks successful and failed local calls, callback counts and zero HTTP/IPC. The existing real-daemon and installed-package cases check successful sync and SERVICE_UNAVAILABLE failure, each with exactly one null callback. This updates only reviewed source and regression-test input identities; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
   }
 }

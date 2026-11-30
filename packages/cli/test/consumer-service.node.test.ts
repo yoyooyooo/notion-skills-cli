@@ -196,8 +196,14 @@ test("the service enforces foreground deadline and authorization capability at t
 test("one service installs complete Defaults, keeps zero-change storage stable and survives offline consumption", async () => {
   const c = await sample()
   try {
-    const sync = property(await sdk.serviceSync({ library: c.library.library_id }, c.options))
+    const syncReports: unknown[] = []
+    const syncOptions = {
+      ...c.options,
+      onRequestMetrics: (metrics: unknown) => syncReports.push(metrics),
+    }
+    const sync = property(await sdk.serviceSync({ library: c.library.library_id }, syncOptions))
     expect(sync.results, JSON.stringify(sync)).toBeDefined()
+    expect(syncReports).toEqual([null])
     const view = await sdk.readLocalView(c.options)
     expect(view.entries).toHaveLength(1)
     const entry = view.entries[0]!
@@ -227,6 +233,10 @@ test("one service installs complete Defaults, keeps zero-change storage stable a
     expect(property(status.totals).total_requests).toBe(c.source.requests.length)
     await c.service.close()
     const beforeOffline = c.source.requests.length
+    await expect(
+      sdk.serviceSync({ library: c.library.library_id }, syncOptions),
+    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" })
+    expect(syncReports).toEqual([null, null])
     const result = ready(
       await sdk.consumeInstalled(
         {

@@ -121,7 +121,7 @@
     "packages/core/test/shared-source-registration-compat.test.ts": "e83c9872f9ab4425ce7c1ee33295296ff98b12202511ea97bb3faed8d922d442",
     "packages/core/src/upstream-source.ts": "35a68d3a05aa5d92e92bfada7b82dfcf13f4b058e875e1d5e13690748651f387",
     "packages/core/src/portable.ts": "6691c58eb2a55f108bcc907cff640ca7587afaa429aec55c86c0b7d124f22b49",
-    "packages/cli/src/sdk.ts": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545",
+    "packages/cli/src/sdk.ts": "21a9935892742a04fe579a7dafa64aeb0efb09a5d5400932c84d4ea2ebb1ca4c",
     "packages/core/test/shared-source-directory.test.ts": "4b3d600ed4d25112f63d6647a5d0323f74b07b9b5cfedce4437b3124ce385c23",
     "packages/core/test/source-git-runtime.test.ts": "2687b96d0bfba82ed3f5f454454ae50d84e5aad90f4fe694c2b1a136a8f02165",
     "packages/core/src/local-distribution.ts": "93c8fcb43b45c0ed120a3e669f6b4833c8dfee1df17172174ce9c36597f371b6",
@@ -136,7 +136,7 @@
     "packages/cli/src/consumer-handoff.ts": "2c2e819844902443cadbe249646b36b71efe61b900f9a82f835afece39b39701",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
-    "packages/cli/test/consumer-service.node.test.ts": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621",
+    "packages/cli/test/consumer-service.node.test.ts": "6e21fafb85c576d0d8921a4dc280041b14525e884a277c252584916a84c04dd5",
     "scripts/formal_mutation_result.py": "188d345146765189591c7d1bd7e8265a244b294d606dda61214a5bdf222e8c85",
     "scripts/formal-runner-contract.test.mjs": "72922664700313ffa1693d88b130e2e86c56763bf2b5bb090c06819cb22149c0",
     "packages/cli/test/consumer-service-client.node.test.ts": "932ea69fc3d94eb212cbf21d29f309360db71bb033a8bfadc374243e4fd02cfd",
@@ -3372,9 +3372,14 @@
       {
         "path": "packages/cli/src/sdk.ts",
         "before": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
-        "after": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545"
+        "after": "21a9935892742a04fe579a7dafa64aeb0efb09a5d5400932c84d4ea2ebb1ca4c"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621",
+        "after": "6e21fafb85c576d0d8921a4dc280041b14525e884a277c252584916a84c04dd5"
       }
     ],
-    "scope": "The two public local selection commit/release functions now report the existing zero-request metrics snapshot once in finally, after their unchanged Store operation settles, including rejection. Return values, errors, reservation/pin transitions, GC barriers and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression and existing installed package case check successful and failed calls, callback counts, and zero HTTP/IPC. This updates only the reviewed SDK input identity; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
+    "scope": "The two public local selection commit/release functions report the existing zero-request metrics snapshot once in finally after the unchanged Store operation settles, including rejection. The current serviceSync producer reports null once in finally because its shared daemon observation and preparation work has no per-invocation request attribution; it does not claim zero remote work. Return values, errors, reservation/pin transitions, GC barriers, IPC protocol and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression checks successful and failed local calls, callback counts and zero HTTP/IPC. The existing real-daemon and installed-package cases check successful sync and SERVICE_UNAVAILABLE failure, each with exactly one null callback. This updates only reviewed source and regression-test input identities; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
   }
 }

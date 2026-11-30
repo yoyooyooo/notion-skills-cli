@@ -328,9 +328,20 @@ try {
     const selected = options("local-selection-metrics")
     await mkdir(selected.cwd, { recursive: true })
     const service = await source.startConsumer(selected.env, { entrypoint: cli })
-    await sdk.listCatalog(selected)
+    const syncReports = []
+    const syncOptions = {
+      ...selected,
+      onRequestMetrics: (value) => syncReports.push(value),
+    }
+    const synced = await sdk.serviceSync({ library: fixture.library_id }, syncOptions)
+    assert.ok(Array.isArray(synced.results))
+    assert.deepEqual(syncReports, [null])
     await service.close()
     assert.equal(service.stopped, true)
+    await assert.rejects(sdk.serviceSync({ library: fixture.library_id }, syncOptions), {
+      code: "SERVICE_UNAVAILABLE",
+    })
+    assert.deepEqual(syncReports, [null, null])
     const { consumerServicePaths } = await import("../packages/cli/src/consumer-service-paths.ts")
     const socket = consumerServicePaths(selected.env, selected.cwd).socket
     // The exited fixture daemon can leave its owned Unix socket node behind.
@@ -380,6 +391,7 @@ try {
         explicit_root_canonicalized: true,
         notion_requests: 0,
         local_selection_metrics: { success: 2, failure: 2, metrics_callbacks: 4, http: 0, ipc: 0 },
+        service_sync_metrics: { success: 1, failure: 1, metrics_callbacks: 2, reported: null },
       }
     } finally {
       if (ipc.listening) {

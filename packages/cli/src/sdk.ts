@@ -556,11 +556,15 @@ export async function releaseLocalSelection(
     options.onRequestMetrics?.(zero(options))
   }
 }
-export function serviceSync(
+export async function serviceSync(
   input: { readonly library?: string } = {},
   options: OperationOptions = {},
 ) {
-  return consumerServiceRequest("sync", input, options)
+  try {
+    return await consumerServiceRequest("sync", input, options)
+  } finally {
+    options.onRequestMetrics?.(null)
+  }
 }
 export function serviceStatus(options: OperationOptions = {}) {
   return consumerServiceRequest("status", {}, options)
