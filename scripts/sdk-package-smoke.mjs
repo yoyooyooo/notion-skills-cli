@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
-import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import { mkdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { isAbsolute, join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -324,7 +325,71 @@ try {
       fixture.library_id,
     )
     assert.equal(source.requests.length, before, "Local selection must not perform Notion I/O")
-    return { ambient_changes_observed: true, explicit_root_canonicalized: true, notion_requests: 0 }
+    const selected = options("local-selection-metrics")
+    await mkdir(selected.cwd, { recursive: true })
+    const service = await source.startConsumer(selected.env, { entrypoint: cli })
+    await sdk.listCatalog(selected)
+    await service.close()
+    assert.equal(service.stopped, true)
+    const { consumerServicePaths } = await import("../packages/cli/src/consumer-service-paths.ts")
+    const socket = consumerServicePaths(selected.env, selected.cwd).socket
+    // The exited fixture daemon can leave its owned Unix socket node behind.
+    await unlink(socket).catch((error) => {
+      if (error.code !== "ENOENT") throw error
+    })
+    let ipcConnections = 0
+    const ipc = createServer((_request, response) => response.writeHead(500).end())
+    ipc.on("connection", () => ipcConnections++)
+    try {
+      ipc.listen(socket)
+      await once(ipc, "listening")
+      const before = source.requests.length
+      const instance_id = "installed-local-selection-metrics"
+      const reservation = await sdk.reserveLocalSelection(
+        { library: fixture.library_id, instance_id, pid: process.pid, artifacts: [] },
+        selected,
+      )
+      const handoff = { instance_id, reservation_id: reservation.reservation_id }
+      for (const scenario of [
+        { method: "commitLocalSelection", input: handoff, result: { pins: [] } },
+        { method: "commitLocalSelection", input: handoff, error: "RESERVATION_MISSING" },
+        { method: "releaseLocalSelection", input: { instance_id }, result: { released: true } },
+        { method: "releaseLocalSelection", input: { instance_id: "" }, error: "INVALID_ARGUMENT" },
+      ]) {
+        const reports = []
+        const call = sdk[scenario.method](scenario.input, {
+          ...selected,
+          onRequestMetrics: (value) => reports.push(value),
+        })
+        if (scenario.error) await assert.rejects(call, { code: scenario.error })
+        else assert.deepEqual(await call, scenario.result)
+        assert.equal(reports.length, 1, `${scenario.method} must report exactly once`)
+        assert.equal(reports[0].total_requests, 0)
+        assert.equal(reports[0].request_bytes, 0)
+        assert.equal(reports[0].response_bytes, 0)
+        assert.equal(reports[0].unknown_request_bytes, 0)
+        assert.equal(reports[0].unknown_response_bytes, 0)
+        assert.equal(reports[0].in_flight, 0)
+        assert.equal(reports[0].trace_enabled, true)
+        assert.deepEqual(reports[0].trace, [])
+      }
+      assert.equal(source.requests.length, before, "Local handoff must not perform HTTP")
+      assert.equal(ipcConnections, 0, "Local handoff must not connect to the service")
+      return {
+        ambient_changes_observed: true,
+        explicit_root_canonicalized: true,
+        notion_requests: 0,
+        local_selection_metrics: { success: 2, failure: 2, metrics_callbacks: 4, http: 0, ipc: 0 },
+      }
+    } finally {
+      if (ipc.listening) {
+        ipc.closeAllConnections()
+        await new Promise((resolve, reject) =>
+          ipc.close((error) => (error ? reject(error) : resolve())),
+        )
+      }
+      await service.close()
+    }
   })
   await test("installed-management-check-sync-and-cli-report", "current", async () => {
     const reports = []

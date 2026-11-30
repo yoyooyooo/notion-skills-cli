@@ -33,7 +33,7 @@
     "packages/core/src/request-budget-http.ts": "dec67067ce708d24523f79880471dc96177025b5b2adb3a3876d2dc28b174797",
     "packages/core/src/shared-current-invocation.ts": "043dc5f1e5f4be6f07c79649e5233bf56bda65b03e303be8b0f03655e9f9a91b",
     "packages/core/test/shared-current-invocation.test.ts": "5274a5354b814fb877145ff53f82728f564ab9865622089e58d8e2d26be15df2",
-    "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
+    "packages/cli/src/sdk.ts": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
     "packages/cli/test/sdk.test.ts": "88f65737e7c0ec482d1559f5304f58b31b9690c3a87dcffb952886b3da9521ef",
     "packages/core/src/upstream-source.ts": "35a68d3a05aa5d92e92bfada7b82dfcf13f4b058e875e1d5e13690748651f387",
@@ -819,5 +819,16 @@
       }
     ],
     "scope": "The existing controlled consumer fixture now rejects a missing or relative scheduler root before importing the client or spawning a process. This closes an actual isolation gap in two installed-package verification callers, which now explicitly pass their owned scheduler. The existing fixture regression observes actual child_process.spawn and proves both invalid inputs start zero children. All current fixture callers were checked for the explicit root. Production service scheduling, queue ownership, request guards, finite models, cases, rule inventories and mutations are unchanged. These exact file hashes bind reviewed fixture source and concrete isolation regressions; they do not claim a new finite-model property or inherit an earlier CI result."
+  },
+  "ah1370_local_selection_metrics_review": {
+    "reviewed_from": "78899fb9c5fb494a49ff5559dd2a837b5b47bb8a",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
+        "after": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545"
+      }
+    ],
+    "scope": "The two public local selection commit/release functions now report the existing zero-request metrics snapshot once in finally, after their unchanged Store operation settles, including rejection. Return values, errors, reservation/pin transitions, GC barriers and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression and existing installed package case check successful and failed calls, callback counts, and zero HTTP/IPC. This updates only the reviewed SDK input identity; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
   }
 }

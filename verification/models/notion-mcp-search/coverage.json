@@ -12,7 +12,7 @@
     "packages/core/src/shared-content.ts": "04c158c5b8e915b95cfcd700bc981cb6f8f4e39bc543062702993027b13c6218",
     "packages/core/test/notion-mcp-search.test.ts": "05247c993ca3939767ecdaee8980d0f8c66be12741efdddf76d5712079f0391e",
     "packages/core/test/shared-current-fixture.ts": "6d22c8459b7629a97d44754f68e4cf9e478f3857e04a94950245033f8cb98862",
-    "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
+    "packages/cli/src/sdk.ts": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
     "packages/cli/src/commands-content.ts": "3aa1885d65b3930409fbde228dcc2db3c075c6c1a671d3414e98b575577c4b90",
     "packages/core/src/notion-mcp-client.ts": "e30a584dd1e0f73df0f2876170c84d055b7808100c8c0bb374ac8bf380b4ae46",
@@ -794,5 +794,16 @@
       }
     ],
     "scope": "Reviewed the actual diff: native SQLite loads only at the existing database constructors. The service owner transaction, producer lifetime, distribution transaction, authorization and publication guards are unchanged. Import-only SDK/management/ref and offline CLI entry points no longer initialize SQLite; the warning-suppression workaround is removed. The existing native service regression now also rejects a second live owner before testing SIGKILL recovery. The controlled Source fixture retains a failed consumer startup while awaiting all owned consumer shutdowns, releasing held requests and closing its HTTP listener; its new actual missing-entrypoint test verifies the original error and closed listener. Renamed fixture scenarios describe unprepared current registered facts and add no compatibility alias. Only mapped, inspected source identities change. Finite models, configuration and rule inventories, mutation targets and tool pins are unchanged. Loading-time behavior and fixture cleanup are concrete regressions, not additional finite-model properties or proof of a new formal run."
+  },
+  "ah1370_local_selection_metrics_review": {
+    "reviewed_from": "78899fb9c5fb494a49ff5559dd2a837b5b47bb8a",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
+        "after": "204da8acf9c2cfb4aa62c2c4b58b0160771f7ca1b7280fc6ab5dddb65f6d8545"
+      }
+    ],
+    "scope": "The two public local selection commit/release functions now report the existing zero-request metrics snapshot once in finally, after their unchanged Store operation settles, including rejection. Return values, errors, reservation/pin transitions, GC barriers and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression and existing installed package case check successful and failed calls, callback counts, and zero HTTP/IPC. This updates only the reviewed SDK input identity; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
   }
 }

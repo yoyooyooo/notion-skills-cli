@@ -5,6 +5,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createServer } from "node:http"
+import { createLocalDistribution } from "../../core/src/local-distribution.ts"
+import { consumerServicePaths } from "../src/consumer-service-paths.ts"
 import { runSourceGit } from "../../core/src/upstream-source.ts"
 import {
   consume,
@@ -52,6 +55,71 @@ function expectUnstartedMetrics(reports: readonly unknown[], count: number) {
 }
 
 describe("Promise SDK boundary", () => {
+  test.each(["commit", "release"] as const)(
+    "local selection %s reports one zero-request receipt on success and failure without HTTP or IPC",
+    async (operation) => {
+      const root = await mkdtemp(join(tmpdir(), "sdk-local-selection-"))
+      const env = {
+        HOME: root,
+        NTN_SKILLS_HOME: join(root, "state"),
+        NTN_SKILLS_CONFIG_HOME: join(root, "config"),
+        NTN_SKILLS_CACHE_HOME: join(root, "cache"),
+        NTN_SKILLS_SCHEDULER_ROOT: join(root, "scheduler"),
+      }
+      const connections = { http: 0, ipc: 0 }
+      const http = createServer((_request, response) => response.writeHead(500).end())
+      const ipc = createServer((_request, response) => response.writeHead(500).end())
+      http.on("connection", () => connections.http++)
+      ipc.on("connection", () => connections.ipc++)
+      try {
+        await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve))
+        await new Promise<void>((resolve) => ipc.listen(consumerServicePaths(env).socket, resolve))
+        const address = http.address()
+        if (address === null || typeof address === "string")
+          throw new Error("Missing HTTP listener")
+        const reports: unknown[] = []
+        const options = {
+          env: { ...env, NOTION_API_BASE_URL: `http://127.0.0.1:${address.port}` },
+          metrics: true,
+          onRequestMetrics: (value: unknown) => reports.push(value),
+        }
+        const instance_id = `sdk-local-${operation}`
+        const reservation = await createLocalDistribution({ root: env.NTN_SKILLS_HOME }).reserve({
+          scope: "a".repeat(64),
+          library_id: "00000000-0000-4000-8000-000000000001",
+          instance_id,
+          pid: process.pid,
+          artifacts: [],
+        })
+        const input = { instance_id, reservation_id: reservation.reservation_id }
+        if (operation === "commit") {
+          expect(await publicSdk.commitLocalSelection(input, options)).toEqual({ pins: [] })
+          expectUnstartedMetrics(reports, 1)
+          await expect(publicSdk.commitLocalSelection(input, options)).rejects.toMatchObject({
+            code: "RESERVATION_MISSING",
+          })
+        } else {
+          expect(await publicSdk.releaseLocalSelection(input, options)).toEqual({ released: true })
+          expectUnstartedMetrics(reports, 1)
+          await expect(
+            publicSdk.releaseLocalSelection({ instance_id: "" }, options),
+          ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" })
+        }
+        expectUnstartedMetrics(reports, 2)
+        expect(reports).toEqual([
+          expect.objectContaining({ trace_enabled: true }),
+          expect.objectContaining({ trace_enabled: true }),
+        ])
+        expect(connections).toEqual({ http: 0, ipc: 0 })
+      } finally {
+        await Promise.all([
+          new Promise<void>((resolve) => http.close(() => resolve())),
+          new Promise<void>((resolve) => ipc.close(() => resolve())),
+        ])
+      }
+    },
+  )
+
   test("relative identity resolution preserves cancellation, effects and zero-request receipts", async () => {
     const reports: unknown[] = []
     await expect(
