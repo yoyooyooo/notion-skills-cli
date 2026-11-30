@@ -1128,11 +1128,15 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
       await Promise.allSettled([...defaultWork.values()].map((work) => work.task))
       if (collecting) await collecting
       await persist()
-      lifetime.exec("ROLLBACK")
-      lifetime.close()
-      await unlink(paths.socket).catch((error) => {
-        if (property(error).code !== "ENOENT") throw error
-      })
+      try {
+        // A successor may bind this path as soon as the owner lock is released.
+        await unlink(paths.socket).catch((error) => {
+          if (property(error).code !== "ENOENT") throw error
+        })
+      } finally {
+        lifetime.exec("ROLLBACK")
+        lifetime.close()
+      }
     })()
     return stopPromise
   }

@@ -14,6 +14,8 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import { createHash, randomUUID } from "node:crypto"
 import { request as httpRequest } from "node:http"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
 import { property } from "../../core/src/model.ts"
 import { fileRef } from "../../core/src/ref.ts"
 import { skillIdentity } from "../../core/src/shared-content.ts"
@@ -319,6 +321,180 @@ test.each(["valid", "invalid"] as const)(
     }
   },
   20000,
+)
+
+test.each(["missing", "directory"] as const)(
+  "socket cleanup with a %s path precedes owner handoff and cannot unlink the successor",
+  async (outcome) => {
+    const gate = await mkdtemp(join(await realpath(tmpdir()), "ntn-service-socket-handoff-"))
+    const entrypoint = join(gate, "gated-entry.mjs")
+    await writeFile(
+      entrypoint,
+      [
+        'import fs from "node:fs/promises";',
+        'import http from "node:http";',
+        'import { syncBuiltinESMExports } from "node:module";',
+        'import { join } from "node:path";',
+        "const gate = " + JSON.stringify(gate) + ";",
+        "const { consumerServicePaths } = await import(" +
+          JSON.stringify(new URL("../src/consumer-service-paths.ts", import.meta.url).href) +
+          ");",
+        "const socket = consumerServicePaths(process.env).socket;",
+        "const unlink = fs.unlink.bind(fs), read = fs.readFile.bind(fs), write = fs.writeFile.bind(fs);",
+        "const create = http.createServer.bind(http);",
+        "http.createServer = function(...args) {",
+        "  const server = create(...args);",
+        '  server.on("request", request => {',
+        '    if (request.headers["x-socket-handoff-hold"] === "1") void write(join(gate, "request-held"), "held");',
+        "  });",
+        '  server.once("close", () => { void write(join(gate, "native-closed"), "closed"); });',
+        "  return server;",
+        "};",
+        "let socketUnlinks = 0;",
+        "fs.unlink = async function(path, ...args) {",
+        "  if (String(path) === socket && ++socketUnlinks === 2) {",
+        '    await write(join(gate, "blocked"), "blocked");',
+        "    const deadline = Date.now() + 15000;",
+        "    for (;;) {",
+        '      try { await read(join(gate, "release")); break; }',
+        '      catch (error) { if (error.code !== "ENOENT") throw error; }',
+        '      if (Date.now() > deadline) throw new Error("Private socket cleanup gate timed out");',
+        "      await new Promise(resolve => setTimeout(resolve, 25));",
+        "    }",
+        "    try { return await unlink(path, ...args); }",
+        "    catch (error) {",
+        '      await write(join(gate, "unlink-error"), JSON.stringify({code:error.code,syscall:error.syscall}));',
+        "      throw error;",
+        "    }",
+        "  }",
+        "  return unlink(path, ...args);",
+        "};",
+        "syncBuiltinESMExports();",
+        "const { runConsumerService } = await import(" +
+          JSON.stringify(new URL("../src/consumer-service.ts", import.meta.url).href) +
+          ");",
+        "try {",
+        "  await runConsumerService(process.env);",
+        '  await write(join(gate, "returned"), "returned");',
+        "} catch (error) {",
+        '  await write(join(gate, "failed"), JSON.stringify({code:error.code,syscall:error.syscall}));',
+        "}",
+      ].join("\n"),
+      { mode: 0o600 },
+    )
+    const c = await sample(false, 1, false, { entrypoint })
+    const paths = consumerServicePaths(c.options.env)
+    const { DatabaseSync } = await import("node:sqlite")
+    const owner = new DatabaseSync(join(paths.serviceRoot, "owner.sqlite"))
+    let held: ReturnType<typeof httpRequest> | undefined
+    let successor: Awaited<ReturnType<typeof startSdkConsumerService>> | undefined
+    const released = () => {
+      try {
+        owner.exec("BEGIN IMMEDIATE; ROLLBACK;")
+        return true
+      } catch (error) {
+        if (property(error).errcode !== 5) throw error
+        return false
+      }
+    }
+    const freshStatus = async () => {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          "const { consumerServiceRequest } = await import(" +
+            JSON.stringify(new URL("../src/consumer-service-client.ts", import.meta.url).href) +
+            "); const result = await consumerServiceRequest('status', {}, {env:process.env,deadline:Date.now()+2000}); console.log(JSON.stringify({pid:result.pid,client_pid:process.pid}));",
+        ],
+        { env: c.options.env, timeout: 5000 },
+      )
+      return JSON.parse(stdout) as { pid: number; client_pid: number }
+    }
+    try {
+      if (outcome === "missing") {
+        // Keep a real old HTTP connection active so its native close event occurs
+        // after the successor binds. This must not remove the new socket either.
+        held = httpRequest({
+          socketPath: paths.socket,
+          method: "POST",
+          path: "/v2/consumer",
+          agent: false,
+          headers: { "content-type": "application/json", "x-socket-handoff-hold": "1" },
+        })
+        held.on("error", () => {})
+        held.write("{")
+        await expect
+          .poll(() => readFile(join(gate, "request-held"), "utf8"), { timeout: 3000 })
+          .toBe("held")
+      }
+      await consumerServiceRequest("stop", {}, c.options)
+      await expect
+        .poll(() => readFile(join(gate, "blocked"), "utf8"), { timeout: 3000 })
+        .toBe("blocked")
+      expect(() => owner.exec("BEGIN IMMEDIATE")).toThrow("database is locked")
+      await expect(stat(paths.socket)).rejects.toMatchObject({ code: "ENOENT" })
+      if (outcome === "directory") {
+        await expect
+          .poll(() => readFile(join(gate, "native-closed"), "utf8"), { timeout: 3000 })
+          .toBe("closed")
+        await mkdir(paths.socket)
+        await writeFile(join(paths.socket, "sentinel"), "keep socket obstruction")
+      } else {
+        await expect(stat(join(gate, "native-closed"))).rejects.toMatchObject({ code: "ENOENT" })
+      }
+      await writeFile(join(gate, "release"), "release")
+      await expect.poll(released, { timeout: 3000 }).toBe(true)
+      if (outcome === "directory") {
+        await expect
+          .poll(async () => JSON.parse(await readFile(join(gate, "failed"), "utf8")), {
+            timeout: 3000,
+          })
+          .toMatchObject({ syscall: "unlink" })
+        const original = JSON.parse(await readFile(join(gate, "unlink-error"), "utf8"))
+        expect(JSON.parse(await readFile(join(gate, "failed"), "utf8"))).toEqual(original)
+        expect(["EISDIR", "EPERM"]).toContain(original.code)
+        await rename(paths.socket, join(gate, "blocked-socket-retained"))
+        expect(await readFile(join(gate, "blocked-socket-retained", "sentinel"), "utf8")).toBe(
+          "keep socket obstruction",
+        )
+      }
+      successor = await startSdkConsumerService(c.options.env)
+      const before = await freshStatus()
+      expect(before.pid).toBe(successor.pid)
+      const bound = await stat(paths.socket)
+      held?.destroy()
+      await expect
+        .poll(() => readFile(join(gate, "native-closed"), "utf8"), { timeout: 3000 })
+        .toBe("closed")
+      if (outcome === "missing") {
+        await expect
+          .poll(() => readFile(join(gate, "returned"), "utf8"), { timeout: 3000 })
+          .toBe("returned")
+      }
+      await c.service.close()
+      expect(c.service.stopped).toBe(true)
+      expect(successor.stopped).toBe(false)
+      expect(() => owner.exec("BEGIN IMMEDIATE")).toThrow("database is locked")
+      const after = await freshStatus()
+      expect(after.pid).toBe(successor.pid)
+      expect(after.client_pid).not.toBe(before.client_pid)
+      const retained = await stat(paths.socket)
+      expect([retained.dev, retained.ino]).toEqual([bound.dev, bound.ino])
+      expect(c.source.requests).toEqual([])
+      await consumerServiceRequest("stop", {}, c.options)
+      await expect.poll(released, { timeout: 3000 }).toBe(true)
+      await successor.close()
+      expect(successor.stopped).toBe(true)
+    } finally {
+      owner.close()
+      held?.destroy()
+      await writeFile(join(gate, "release"), "release")
+      await successor?.close()
+      await c.source.close()
+    }
+  },
+  30000,
 )
 
 test("the service enforces foreground deadline and authorization capability at the wire boundary", async () => {

@@ -130,13 +130,13 @@
     "packages/core/src/default-context-veto.ts": "dd46de884a30c1219e2cc7b0c56b6318400d95ba0a90548be5bc72224220033a",
     "packages/core/test/local-distribution.node.test.ts": "7100f909100caea4f5b0fbf01299e1ea4ee2e1c6f93c3fb7a0a3caff73815c30",
     "packages/core/test/target-observer.test.ts": "ef88ff7d70d2d6c02e22ed322cc45eef765db290beb139a32321fcd5a1756b82",
-    "packages/cli/src/consumer-service.ts": "9258394ff1cd7c01e46729b2b8bd1cac9513767087dc4480625a292fd1b03d61",
+    "packages/cli/src/consumer-service.ts": "9e1c86b2c318270b65c489f9a78ffbd4325df96b3944d89c67003cdc905227fa",
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
     "packages/cli/src/consumer-service-paths.ts": "2564039a373f5a329c926f6e630d42031833f54bb7ce00d7ca2fa589468cb2fd",
     "packages/cli/src/consumer-handoff.ts": "2c2e819844902443cadbe249646b36b71efe61b900f9a82f835afece39b39701",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
-    "packages/cli/test/consumer-service.node.test.ts": "3f0eaec0dc218cfe28565a9365d9290a5864253d028a89458749e44b62af6078",
+    "packages/cli/test/consumer-service.node.test.ts": "e72ea0b2d7f7e8e4b66b98ed36afb5f8a53015bc02bad38928ba22f21f68b49d",
     "scripts/formal_mutation_result.py": "188d345146765189591c7d1bd7e8265a244b294d606dda61214a5bdf222e8c85",
     "scripts/formal-runner-contract.test.mjs": "72922664700313ffa1693d88b130e2e86c56763bf2b5bb090c06819cb22149c0",
     "packages/cli/test/consumer-service-client.node.test.ts": "932ea69fc3d94eb212cbf21d29f309360db71bb033a8bfadc374243e4fd02cfd",
@@ -3414,5 +3414,21 @@
       }
     ],
     "scope": "The existing observe function rechecks stopped after configuration read before accepting the candidate or starting catalog work, and after catalog allSettled before launching Default installation. A stopped observation neither replaces serviceError nor schedules persistence, collection, or another timer; after an already-started persistence completes it rechecks stopped before scheduling collection or a timer. Already-started jobs remain under the existing stop cancellation and drain path. Stop does not wait for an indefinitely blocked configuration read. The real-process regression gates the second exact configuration read, requires public stop, actual owner.sqlite BEGIN IMMEDIATE success, and runConsumerService return before releasing either a valid or malformed configuration. Both late results leave localhost request count zero and final status bytes/mtime unchanged. This gated-read red/green regression and the independent same-mechanism probe establish a concrete OS/service-boundary obligation; changing source hashes is not a new finite-model proof. LocalDistribution.NoLatePublication still covers Default/Requires target generations, ReferenceHandoff still covers candidates and pins, and CurrentLifecycle still covers management operation ownership. None directly models daemon stopped or the service lifetime lock. Finite models, rules, cases, mutation targets, request scheduling, and auth/search protocols are unchanged."
+  },
+  "ah1370_socket_owner_handoff_review": {
+    "reviewed_from": "bf47e5691045baa07571b36a3403e8940865bc5f",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "9258394ff1cd7c01e46729b2b8bd1cac9513767087dc4480625a292fd1b03d61",
+        "after": "9e1c86b2c318270b65c489f9a78ffbd4325df96b3944d89c67003cdc905227fa"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "3f0eaec0dc218cfe28565a9365d9290a5864253d028a89458749e44b62af6078",
+        "after": "e72ea0b2d7f7e8e4b66b98ed36afb5f8a53015bc02bad38928ba22f21f68b49d"
+      }
+    ],
+    "scope": "The stopping daemon completes its existing final explicit socket unlink while still holding the process-held SQLite owner lock, then releases the lock in finally, including a native unlink failure. The existing ENOENT handling, job/Default/collection drain, final status persistence and start admission are unchanged. The real gated-unlink regression checks the OS lock is still held at cleanup, permits a successor only after cleanup, and verifies it with distinct fresh client processes rather than a reused HTTP Agent connection. A real incomplete old HTTP request delays the old Node server close event until after the successor binds; closing that connection and exiting the old daemon leaves the successor inode and fresh IPC intact. A directory obstruction exercises the native EPERM/EISDIR unlink error, preserves that error, releases the owner lock, and permits later recovery. These are concrete Node/OS service handoff obligations proved by actual multi-process red/green runs; LocalDistribution/ReferenceHandoff/CurrentLifecycle do not directly model daemon lifetime locks or Unix socket unlink ordering. No new model scope, protocol, host fallback, lifecycle state, indefinite close join, or API is added. Finite models, rules, cases, mutations, and their existing domain obligations are unchanged."
   }
 }
