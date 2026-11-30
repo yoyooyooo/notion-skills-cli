@@ -1,16 +1,17 @@
-import { Effect, FileSystem, Option } from "effect"
+import { Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { decode, fail, SkillsError } from "../../core/src/model.ts"
 import { defineCommand, withConstraints } from "../../core/src/command-schema.ts"
-import { prepareGraph } from "../../core/src/graph-prepare.ts"
+import { prepareGraph } from "./consumer-command-operations.ts"
+import { commandMetrics } from "./command-metrics.ts"
 import { normalizePrepareExecution } from "../../core/src/preparation-execution.ts"
-import { Notion } from "../../core/src/notion.ts"
 import {
   PrepareSessionBindingsSchema,
+  PrepareBudgetSchema,
   type PrepareInput,
 } from "../../core/src/graph-prepare-model.ts"
 import {
-  databaseFlag,
+  libraryFlag,
   emit,
   readPolicy,
   readPolicyConstraint,
@@ -65,7 +66,7 @@ export const prepareCommand = defineCommand(
       "session-bindings",
       "JSON file containing the prior session_bindings array; exact existing pins remain fixed while freshness applies to new identities",
     ),
-    database: databaseFlag,
+    library: libraryFlag,
     ...readPolicyFlags,
     maxNodes: singleton(
       "max-nodes",
@@ -83,24 +84,13 @@ export const prepareCommand = defineCommand(
       "max-context-bytes",
       "Maximum bytes in successful preparation JSON, including directories and graph lock, excluding optional request telemetry (default 262144)",
     ),
-    priority: Flag.Literals("priority", ["required", "prefetch"]).pipe(
-      Flag.atMost(1),
-      Flag.map((values) => values[0] ?? "required"),
-      Flag.withDescription(
-        "required is foreground preparation; prefetch uses a bounded low-priority read-only execution policy",
-      ),
-    ),
     queueBudgetMs: singleton(
       "queue-budget-ms",
-      "Maximum admission wait per request in milliseconds; prefetch defaults to 1000",
+      "Maximum admission wait per request in milliseconds",
     ),
     timeBudgetMs: singleton(
       "time-budget-ms",
-      "Maximum lifetime of this preparation owner in milliseconds; prefetch defaults to 5000",
-    ),
-    rateShare: singleton(
-      "rate-share",
-      "Prefetch's maximum share of the existing Notion admission rate, greater than 0 and at most 1 (default 0.1)",
+      "Maximum duration of the preparation operation in milliseconds",
     ),
     metrics: switchFlag("metrics", "Include measured Notion request metrics"),
   },
@@ -115,7 +105,9 @@ export const prepareCommand = defineCommand(
             ["maxInstructionBytes", integer(config.maxInstructionBytes, "--max-instruction-bytes")],
             ["maxContextBytes", integer(config.maxContextBytes, "--max-context-bytes")],
           ] as const
-          return Object.fromEntries(entries.filter(([, value]) => value !== undefined))
+          return Schema.decodeUnknownSync(PrepareBudgetSchema)(
+            Object.fromEntries(entries.filter(([, value]) => value !== undefined)),
+          )
         },
         catch: (error) =>
           error instanceof SkillsError
@@ -125,18 +117,9 @@ export const prepareCommand = defineCommand(
       const bindingPath = Option.getOrUndefined(config.sessionBindings)
       const execution = yield* Effect.try({
         try: () => {
-          const share = Option.getOrUndefined(config.rateShare)
           return normalizePrepareExecution({
-            priority: config.priority,
             queueBudgetMs: integer(config.queueBudgetMs, "--queue-budget-ms"),
             timeBudgetMs: integer(config.timeBudgetMs, "--time-budget-ms"),
-            ...(share === undefined
-              ? {}
-              : {
-                  rateShare: /^(?:0(?:\.[0-9]+)?|1(?:\.0+)?)$/u.test(share)
-                    ? Number(share)
-                    : Number.NaN,
-                }),
           })
         },
         catch: (error) =>
@@ -161,11 +144,15 @@ export const prepareCommand = defineCommand(
             ? {}
             : { sessionBindings: yield* readBindings(bindingPath) }),
         },
-        { database: Option.getOrUndefined(config.database), execution, metrics: config.metrics },
+        {
+          library: Option.getOrUndefined(config.library),
+          execution,
+          metrics: config.metrics,
+        },
       )
       yield* emit({
         ...prepared,
-        ...(config.metrics ? { request_metrics: (yield* Notion).requestMetrics?.() } : {}),
+        ...(config.metrics ? { request_metrics: yield* commandMetrics(true) } : {}),
       })
     }),
 ).pipe(

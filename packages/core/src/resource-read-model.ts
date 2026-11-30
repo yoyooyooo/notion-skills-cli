@@ -1,8 +1,11 @@
 import { Schema } from "effect"
 import { VerifiedManifestSchema } from "./consumer-model.ts"
 import { PrepareBindingSchema, PrepareFailureSchema } from "./graph-prepare-model.ts"
+import { FileEntrySchema } from "./model.ts"
+import { ConsumptionEffectsSchema } from "./consumption-effects.ts"
 
-export const RESOURCE_READ_CONTRACT_VERSION = 1
+export const RESOURCE_READ_CONTRACT_VERSION = 2
+export const RESOURCE_READ_EFFECTS_VERSION = 1
 export const RESOURCE_READ_DEFAULT_BUDGET = {
   maxFiles: 16,
   maxBytes: 1_048_576,
@@ -39,6 +42,7 @@ export const ResourceReadFileSchema = Schema.Struct({
   path: Schema.String,
   bytes: Schema.Number,
   sha256: PrepareBindingSchema.fields.body_sha256,
+  mode: FileEntrySchema.fields.mode,
   encoding: Schema.Literals(["utf8", "base64"]),
   content: Schema.String,
 })
@@ -47,7 +51,13 @@ export type ResourceReadFile = typeof ResourceReadFileSchema.Type
 export const ResourceReadReadySchema = Schema.Struct({
   version: Schema.Literal(RESOURCE_READ_CONTRACT_VERSION),
   status: Schema.Literal("ready"),
+  effects: Schema.optional(ConsumptionEffectsSchema),
   manifest: VerifiedManifestSchema,
+  local: Schema.Struct({
+    artifact_id: PrepareBindingSchema.fields.snapshot_id,
+    directory: Schema.String,
+    entry_path: Schema.String,
+  }),
   manifest_sha256: PrepareBindingSchema.fields.body_sha256,
   selection: Schema.Struct({
     scope: PrepareBindingSchema.fields.scope,
@@ -70,11 +80,13 @@ export const ResourceReadResultSchema = Schema.Union([
   Schema.Struct({
     version: Schema.Literal(RESOURCE_READ_CONTRACT_VERSION),
     status: Schema.Literal("failed"),
+    effects: Schema.optional(ConsumptionEffectsSchema),
     error: PrepareFailureSchema,
   }),
   Schema.Struct({
     version: Schema.Literal(RESOURCE_READ_CONTRACT_VERSION),
     status: Schema.Literal("cancelled"),
+    effects: Schema.optional(ConsumptionEffectsSchema),
     reason: Schema.Literal("interrupted"),
   }),
 ])

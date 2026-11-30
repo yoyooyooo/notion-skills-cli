@@ -7,16 +7,13 @@ import {
   withPrepareExecution,
 } from "../src/preparation-execution.ts"
 
-test("foreground preparation has no implicit prefetch time or rate policy", () => {
-  expect(normalizePrepareExecution()).toEqual({ priority: "required" })
-  expect(prepareRequestPolicy(normalizePrepareExecution({ priority: "prefetch" }))).toEqual({
-    priority: "prefetch",
-    queueBudgetMs: 1000,
-    rateShare: 0.1,
-  })
-  expect(() => normalizePrepareExecution({ rateShare: 0.1 })).toThrow()
-  expect(() => normalizePrepareExecution({ priority: "prefetch", rateShare: 0 })).toThrow()
-  expect(() => normalizePrepareExecution({ priority: "prefetch", timeBudgetMs: 0 })).toThrow()
+test("preparation budgets are explicit and the request policy only limits queue waiting", () => {
+  expect(normalizePrepareExecution()).toEqual({})
+  expect(
+    prepareRequestPolicy(normalizePrepareExecution({ queueBudgetMs: 1000, timeBudgetMs: 5000 })),
+  ).toEqual({ queueBudgetMs: 1000 })
+  expect(() => normalizePrepareExecution({ queueBudgetMs: 0 })).toThrow()
+  expect(() => normalizePrepareExecution({ timeBudgetMs: 0 })).toThrow()
 })
 
 test("the preparation time budget interrupts its owned work without publishing a late value", async () => {
@@ -42,7 +39,7 @@ test("the preparation time budget interrupts its owned work without publishing a
                   }),
                 ),
               ),
-              normalizePrepareExecution({ priority: "prefetch", timeBudgetMs: 50 }),
+              normalizePrepareExecution({ timeBudgetMs: 50 }),
             ).pipe(Effect.result),
             { startImmediately: true },
           )

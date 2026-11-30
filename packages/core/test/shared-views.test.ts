@@ -4,7 +4,7 @@ import { fail, property, type SkillsError, type Source } from "../src/model.ts"
 import { Notion } from "../src/notion.ts"
 import { fileRef } from "../src/ref.ts"
 import { canonicalSharedJson } from "../src/shared-records.ts"
-import { sharedSkillId } from "../src/shared-content.ts"
+import { skillIdentity } from "../src/shared-content.ts"
 import { readSkill } from "../src/snapshot.ts"
 import { Store } from "../src/store.ts"
 import { listCatalog } from "../src/catalog-consumption.ts"
@@ -14,7 +14,13 @@ import {
   withSharedDirectoryMetadata,
 } from "../src/shared-metadata-inventory.ts"
 import { listViews, viewCatalog } from "../src/views.ts"
-import { sharedSnapshotFixture, library, skillPage, id, encode } from "./shared-snapshot-fixture.ts"
+import {
+  currentSnapshotFixture,
+  currentLibrary as library,
+  currentSkillPage as skillPage,
+  currentId as id,
+  currentBytes as encode,
+} from "./shared-current-fixture.ts"
 
 const db = library.skills.database_id
 const ds = library.skills.data_source_id
@@ -55,7 +61,7 @@ function row(page: string, stableId: string, name: string, enabled = true, defau
       "Renamed title": { id: "title", type: "title", title: [{ plain_text: name }] },
       "Renamed description": rich("description", `${name} description`),
       "Renamed kind": { id: "kind", type: "select", select: { name: "skill" } },
-      "Renamed stable identity": rich("skill_id", stableId),
+      "Renamed stable identity": rich("skill-id", stableId),
       "Renamed enabled": { id: "enabled", type: "checkbox", checkbox: enabled },
       "Renamed context": { id: "default", type: "checkbox", checkbox: defaultContext },
       // Display-name decoys must not be interpreted as registered Shared properties.
@@ -75,10 +81,10 @@ function fixture(
     ) => Effect.Effect<unknown, SkillsError>
   } = {},
 ) {
-  const base = sharedSnapshotFixture()
+  const base = currentSnapshotFixture()
   const config = {
     sources: options.unconfigured ? [] : [configuredSource],
-    default_database: id(999),
+    ...(options.unconfigured ? {} : { default_library: library.library_id }),
   }
   base.json.set("config.json", structuredClone(config))
   const requests: { readonly path: string; readonly body: unknown }[] = []
@@ -99,6 +105,17 @@ function fixture(
         const api = yield* Notion
         const controlled: Notion["Service"] = {
           ...api,
+          connectionIdentity: Effect.gen(function* () {
+            const current = Effect.succeed({ object: "user", id: "current-principal" })
+            const identity = yield* options.wrap?.("v1/users/me", current) ?? current
+            return {
+              principal: String(property(identity).id),
+              credential: "current-fixture",
+              connection: "current-fixture",
+              workspace: null,
+              api_origin: "https://api.notion.com",
+            }
+          }),
           request: (path, body, requestOptions) => {
             const read = Effect.suspend(() => {
               requests.push({ path, body })
@@ -217,323 +234,35 @@ function fixture(
 
 function assertMetadataOnly(f: ReturnType<typeof fixture>) {
   expect(f.base.requestMetrics().requests).toMatchObject({
-    notion_body: 0,
+    notion_body: f.requests.filter((request) =>
+      request.path.startsWith(`v1/blocks/${library.library_id}/children`),
+    ).length,
     notion_write: 0,
     provider: 0,
   })
   expect(f.base.requestMetrics().total_requests).toBe(f.requests.length)
   expect(
-    f.requests.some((request) => /\/pages\/|\/markdown|\/blocks|\/export/.test(request.path)),
+    f.requests.some(
+      (request) =>
+        /\/pages\/|\/markdown|\/blocks|\/export/.test(request.path) &&
+        request.path !== `v1/pages/${library.library_id}` &&
+        !request.path.startsWith(`v1/blocks/${library.library_id}/children`),
+    ),
   ).toBe(false)
   expect(
     f.requests.some(
       (request) =>
-        request.path.includes(library.files.data_source_id) ||
-        request.path.includes(library.records.data_source_id),
+        request.path.startsWith(`v1/data_sources/${library.files.data_source_id}/query`) ||
+        request.path.startsWith(`v1/data_sources/${library.records.data_source_id}/query`),
     ),
   ).toBe(false)
   expect(f.base.json.get("config.json")).toEqual(f.config)
 }
 
 describe("shared library Views metadata", () => {
-  test("SC11 paired catalog and default directory reuse one complete metadata inventory", async () => {
-    const f = fixture()
-    f.inventory([[f.rows[0]], [f.rows[1], f.rows[2]]])
-    const result = await f.run(listCatalog({ database: db, directory: {} }))
-    expect(result.version).toBe(1)
-    if (!result.catalog.ok || !result.directory.ok)
-      throw new Error("Both projections must succeed.")
-    expect(result.catalog.value.records.map((record) => record.name)).toEqual(["Alpha", "Gamma"])
-    expect(result.directory.value.records.map((record) => record.name)).toEqual(["Gamma", "Alpha"])
-    expect(
-      f.requests.filter((request) => request.path.includes(`/data_sources/${ds}/query`)),
-    ).toHaveLength(2)
-    assertMetadataOnly(f)
-  })
-
-  test("SC11 separate catalog calls retain their own fresh observations", async () => {
-    const f = fixture()
-    f.inventory([[f.rows[0]], [f.rows[1], f.rows[2]]])
-    await f.run(listCatalog({ database: db }))
-    await f.run(listCatalog({ database: db, defaultView: true }))
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(4)
-    assertMetadataOnly(f)
-  })
-
-  test.each(["catalog", "directory"])(
-    "SC11 combined directory honors a warm %s projection and then both caches",
-    async (warm) => {
-      const f = fixture()
-      f.inventory([[f.rows[0]], [f.rows[1], f.rows[2]]])
-      await f.run(
-        listCatalog({ database: db, ...(warm === "directory" ? { defaultView: true } : {}) }),
-      )
-      f.clear()
-      const result = await f.run(listCatalog({ database: db, directory: {} }))
-      if (!result.catalog.ok || !result.directory.ok)
-        throw new Error("Expected complete projections")
-      expect((warm === "catalog" ? result.catalog.value : result.directory.value).source).toBe(
-        "local_cache",
-      )
-      expect(
-        f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-      ).toHaveLength(2)
-      f.clear()
-      const cached = await f.run(listCatalog({ database: db, directory: {} }))
-      const offline = await f.run(listCatalog({ database: db, directory: {}, offline: true }))
-      expect(cached).toMatchObject({
-        catalog: { ok: true, value: { source: "local_cache" } },
-        directory: { ok: true, value: { source: "local_cache" } },
-      })
-      expect(offline).toMatchObject({ catalog: { ok: true }, directory: { ok: true } })
-      expect(f.requests).toHaveLength(0)
-    },
-  )
-
-  test("SC11 full catalog conflicts remain independent from a valid selected View", async () => {
-    const f = fixture()
-    f.members([[skillPage]])
-    f.rows[1] = row(beta, "unrelated", "Unrelated one")
-    f.rows[2] = row(gamma, "unrelated", "Unrelated two")
-    const result = await f.run(listCatalog({ database: db, directory: { view: viewA } }))
-    expect(result.catalog).toMatchObject({ ok: false, error: { code: "SHARED_SKILL_ID_CONFLICT" } })
-    if (!result.directory.ok) throw new Error("The unrelated conflict must not block the View")
-    expect(result.directory.value.records.map((record) => record.name)).toEqual(["Alpha"])
-    expect(result.directory.value.coverage.exhaustive).toBe(true)
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(1)
-    assertMetadataOnly(f)
-  })
-
-  test("SC11 malformed Skill ID details survive a combined catalog with a valid View", async () => {
-    const f = fixture()
-    f.members([[skillPage]])
-    f.rows[1] = row(beta, "", "Private malformed row", true)
-    const result = await f.run(listCatalog({ database: db, directory: { view: viewA } }))
-    expect(result.catalog).toEqual({
-      ok: false,
-      error: {
-        code: "INVALID_SHARED_SKILL",
-        message: "Skill ID must be a stable bounded identity.",
-        details: {
-          page_id: beta,
-          data_source_id: ds,
-          property: "Skill ID",
-          property_id: library.skills.property_ids["Skill ID"],
-          reason: "empty",
-          value_length: 0,
-        },
-      },
-    })
-    expect(JSON.stringify(result.catalog)).not.toContain("Private malformed row")
-    if (!result.directory.ok) throw new Error("The unrelated invalid row must not block the View")
-    expect(result.directory.value.records.map((record) => record.name)).toEqual(["Alpha"])
-    expect(result.directory.value.coverage.exhaustive).toBe(true)
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(1)
-    expect(f.requests.some((request) => request.path.startsWith("v1/pages/"))).toBe(false)
-    assertMetadataOnly(f)
-  })
-
-  test("SC11 shared raw inventory preserves disabled identity claims and selected missing rows", async () => {
-    const f = fixture()
-    f.members([[skillPage]])
-    f.rows[1] = row(beta, "alpha", "Disabled duplicate", false)
-    const conflict = await f.run(listCatalog({ database: db, directory: { view: viewA } }))
-    expect(conflict).toMatchObject({
-      catalog: { ok: false, error: { code: "SHARED_SKILL_ID_CONFLICT" } },
-      directory: { ok: false, error: { code: "SHARED_SKILL_ID_CONFLICT" } },
-    })
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(1)
-    const missing = fixture()
-    missing.members([[id(9999)]])
-    const result = await missing.run(listCatalog({ database: db, directory: { view: viewA } }))
-    expect(result).toMatchObject({
-      catalog: { ok: true },
-      directory: {
-        ok: true,
-        value: {
-          records: [],
-          coverage: {
-            exhaustive: false,
-            failed_sources: [{ id: id(9999), code: "VIEW_MEMBER_UNAVAILABLE" }],
-          },
-        },
-      },
-    })
-    const offline = await missing.run(
-      listCatalog({ database: db, directory: { view: viewA }, offline: true }),
-    )
-    expect(offline.directory).toMatchObject({ ok: false, error: { code: "CACHE_MISSING" } })
-  })
-
-  test("SC11 unregistered disabled pages stay outside both directory projections", async () => {
-    const f = fixture()
-    f.rows[1] = row(beta, "", "Unregistered draft", false)
-    const result = await f.run(listCatalog({ database: db, directory: { view: viewA } }))
-    if (!result.catalog.ok || !result.directory.ok)
-      throw new Error("Drafts must not block discovery")
-    expect(result.catalog.value.records.map((record) => record.name)).toEqual(["Alpha", "Gamma"])
-    expect(result.directory.value.records.map((record) => record.name)).toEqual(["Gamma", "Alpha"])
-    expect(result.catalog.value.coverage.exhaustive).toBe(true)
-    expect(result.directory.value.coverage.exhaustive).toBe(true)
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(1)
-    assertMetadataOnly(f)
-  })
-
-  test("SC11 incomplete inventory is never shared into a successful View", async () => {
-    const f = fixture()
-    f.status({ type: "incomplete", incomplete_reason: "query_result_limit_reached" })
-    const result = await f.run(listCatalog({ database: db, directory: { view: viewA } }))
-    expect(result.catalog).toMatchObject({ ok: true, value: { coverage: { exhaustive: false } } })
-    expect(result.directory).toMatchObject({ ok: false, error: { code: "VIEW_INCOMPLETE" } })
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(2)
-  })
-
-  test.each(["scope", "descriptor"])(
-    "SC11 %s changes re-read inventory and reject mixed directory projections",
-    async (change) => {
-      let identities = 0
-      let descriptors = 0
-      const f = fixture({
-        wrap: (path, read) =>
-          read.pipe(
-            Effect.map((value) => {
-              if (change === "scope" && path === "v1/users/me" && ++identities > 1)
-                return { object: "user", id: "changed-fixture-user" }
-              if (change === "descriptor" && path === "v1/databases/" + db && ++descriptors > 1)
-                return {
-                  ...property(value),
-                  description: [
-                    {
-                      plain_text:
-                        LIBRARY_MARKER +
-                        JSON.stringify({
-                          ...library,
-                          skills: {
-                            ...library.skills,
-                            property_ids: { ...library.skills.property_ids, Tags: "changed-tags" },
-                          },
-                        }),
-                    },
-                  ],
-                }
-              return value
-            }),
-          ),
-      })
-      const error = await f.run(Effect.flip(listCatalog({ database: db, directory: {} })))
-      expect(error.code).toBe(change === "scope" ? "ACCESS_DENIED" : "SHARED_LIBRARY_ID_CONFLICT")
-      expect(
-        f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-      ).toHaveLength(2)
-    },
-  )
-
-  test.each([0, 60_000])(
-    "SC11 an expired or max-age-zero inventory is not shared, maxAge=%s",
-    async (maxAge) => {
-      const f = fixture()
-      let now = 1_000
-      await f.run(
-        Effect.gen(function* () {
-          const clock = yield* Clock.Clock
-          return yield* withSharedDirectoryMetadata(
-            Effect.gen(function* () {
-              yield* directorySkillMetadata(library, "scope", maxAge, "catalog")
-              now += maxAge
-              yield* directorySkillMetadata(library, "scope", maxAge, "view")
-            }),
-          ).pipe(
-            Effect.provideService(Clock.Clock, {
-              ...clock,
-              currentTimeMillis: Effect.sync(() => now),
-              currentTimeMillisUnsafe: () => now,
-            }),
-          )
-        }),
-      )
-      expect(
-        f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-      ).toHaveLength(2)
-    },
-  )
-
-  test("SC11 View freshness retains the original shared inventory observation time", async () => {
-    let now = Date.now()
-    const original = now
-    const f = fixture({
-      wrap: (path, read) =>
-        Effect.suspend(() => {
-          if (path.endsWith("/queries")) now += 10_000
-          return read
-        }),
-    })
-    const result = await f.run(
-      Effect.gen(function* () {
-        const clock = yield* Clock.Clock
-        return yield* listCatalog({ database: db, directory: {} }).pipe(
-          Effect.provideService(Clock.Clock, {
-            ...clock,
-            currentTimeMillis: Effect.sync(() => now),
-            currentTimeMillisUnsafe: () => now,
-          }),
-        )
-      }),
-    )
-    if (!result.directory.ok) throw new Error("Expected a complete View")
-    expect(result.directory.value.fetched_at).toBe(original)
-    expect(result.directory.value.freshness.age_ms).toBe(10_000)
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(1)
-  })
-
-  test("SC11 cancellation interrupts the combined operation rather than becoming a directory outcome", async () => {
-    const f = fixture({
-      wrap: (path, read) => (path.endsWith("/queries") ? Effect.interrupt : read),
-    })
-    await expect(f.run(listCatalog({ database: db, directory: {} }))).rejects.toThrow(/interrupt/i)
-    expect(
-      f.requests.filter((request) => request.path.includes("/data_sources/" + ds + "/query")),
-    ).toHaveLength(1)
-    const retry = await f.run(
-      listCatalog({ database: db, directory: { view: viewB }, offline: true }),
-    )
-    expect(retry.directory).toMatchObject({ ok: false, error: { code: "CACHE_MISSING" } })
-  })
-
-  test("SC11 typed cancellation also rejects the entire combined operation", async () => {
-    const f = fixture({
-      wrap: (path, read) =>
-        path.endsWith("/queries")
-          ? Effect.fail(fail("CANCELLED", "Controlled cancellation"))
-          : read,
-    })
-    const error = await f.run(Effect.flip(listCatalog({ database: db, directory: {} })))
-    expect(error.code).toBe("CANCELLED")
-  })
-
-  test("SC11 a directory Profile without a database fails before source access", async () => {
-    const f = fixture()
-    const error = await f.run(Effect.flip(listCatalog({ directory: { profile: "profile" } })))
-    expect(error.code).toBe("INVALID_ARGUMENT")
-    expect(f.requests).toHaveLength(0)
-  })
-
   test("lists native View order from a registered shared library without changing the user's default", async () => {
     const f = fixture()
-    const result = await f.run(listViews({ database: "shared-library" }))
+    const result = await f.run(listViews({ library: "shared-library" }))
     expect(result.database.shared_library?.library_id).toBe(library.library_id)
     expect(result.views.map((view) => view.id)).toEqual([viewA, viewB])
     expect(
@@ -547,11 +276,11 @@ describe("shared library Views metadata", () => {
   test("decodes stable property IDs, filters Enabled, and preserves View members with Default Context false", async () => {
     const f = fixture()
     f.rows.push({ id: id(909), properties: { malformed: true } })
-    const result = await f.run(viewCatalog({ database: db, view: viewA }))
+    const result = await f.run(viewCatalog({ library: library.library_id, view: viewA }))
     expect(result.records.map((record) => record.name)).toEqual(["Gamma", "Alpha"])
     expect(result.records.map((record) => record.id)).toEqual([
-      sharedSkillId(library.library_id, "gamma"),
-      sharedSkillId(library.library_id, "alpha"),
+      skillIdentity(library.library_id, "gamma"),
+      skillIdentity(library.library_id, "alpha"),
     ])
     expect(
       result.records.every(
@@ -571,7 +300,7 @@ describe("shared library Views metadata", () => {
     if (inventory === undefined) throw new Error("Missing batched metadata query.")
     expect(
       new URL(inventory.path, "https://api.notion.com/").searchParams.getAll("filter_properties"),
-    ).toEqual(["title", "description", "kind", "skill_id", "enabled", "default"])
+    ).toEqual(["title", "description", "kind", "skill-id", "enabled", "default"])
     expect(inventory.body).toEqual({ page_size: 100 })
     expect(
       f.requests.filter((request) => request.path.includes(`/data_sources/${ds}/query`)),
@@ -580,20 +309,16 @@ describe("shared library Views metadata", () => {
     assertMetadataOnly(f)
   })
 
-  test("globally discovers a shared Skills entry and chooses its first native View", async () => {
+  test("an unconfigured View does not infer a Library through global discovery", async () => {
     const f = fixture({ unconfigured: true })
-    const result = await f.run(viewCatalog())
-    expect(result.view?.id).toBe(viewA)
-    expect(result.view_selection).toBe("first")
-    expect(result.records.map((record) => record.name)).toEqual(["Gamma", "Alpha"])
-    expect(f.requests.some((request) => request.path === "v1/search")).toBe(true)
-    assertMetadataOnly(f)
+    await expect(f.run(viewCatalog())).rejects.toMatchObject({ code: "LIBRARY_CONTEXT_REQUIRED" })
+    expect(f.requests).toEqual([])
   })
 
   test("zero Views remains an empty directory rather than a whole-library query", async () => {
     const f = fixture()
     f.listed([])
-    const result = await f.run(viewCatalog({ database: db }))
+    const result = await f.run(viewCatalog({ library: library.library_id }))
     expect(result.view_selection).toBe("none")
     expect(result.records).toEqual([])
     expect(f.requests.some((request) => request.path.includes(`/data_sources/${ds}/query`))).toBe(
@@ -718,7 +443,7 @@ describe("shared library Views metadata", () => {
     const objects = structuredClone(f.base.objects)
     f.rows[0] = f.base.main
     const tags = (names: string[]) => {
-      property(f.base.main.properties).tags = {
+      property(f.base.main.properties)["Tags"] = {
         id: library.skills.property_ids.Tags,
         type: "multi_select",
         multi_select: names.map((name) => ({ id: name, name, color: "default" })),
@@ -728,22 +453,24 @@ describe("shared library Views metadata", () => {
     // These are controlled API observations, not a reimplementation of Notion's filter engine.
     f.members([[skillPage]])
     f.clear()
-    const first = await f.run(viewCatalog({ database: db, view: viewA }))
+    const first = await f.run(viewCatalog({ library: library.library_id, view: viewA }))
     expect(first.records.map((record) => record.id)).toEqual([snapshot.record.id])
     assertMetadataOnly(f)
 
     tags(["hidden"])
     f.members([[gamma]])
     f.clear()
-    const warm = await f.run(viewCatalog({ database: db, view: viewA }))
+    const warm = await f.run(viewCatalog({ library: library.library_id, view: viewA }))
     expect(warm.records).toEqual(first.records)
     expect(warm.fetched_at).toBe(first.fetched_at)
     expect(warm.source).toBe("local_cache")
     expect(f.requests).toHaveLength(0)
 
-    const refreshed = await f.run(viewCatalog({ database: db, view: viewA, refresh: true }))
+    const refreshed = await f.run(
+      viewCatalog({ library: library.library_id, view: viewA, refresh: true }),
+    )
     expect(refreshed.records.map((record) => record.id)).toEqual([
-      sharedSkillId(library.library_id, "gamma"),
+      skillIdentity(library.library_id, "gamma"),
     ])
     expect(refreshed.coverage.exhaustive).toBe(true)
     expect(f.requests.some((call) => call.path.endsWith(`/views/${viewA}/queries`))).toBe(true)
@@ -752,10 +479,12 @@ describe("shared library Views metadata", () => {
     // A changed server View selection is observed again when the directory expires.
     f.members([[skillPage, gamma]])
     f.clear()
-    const expired = await f.run(viewCatalog({ database: db, view: viewA, maxAge: 0 }))
+    const expired = await f.run(
+      viewCatalog({ library: library.library_id, view: viewA, maxAge: 0 }),
+    )
     expect(expired.records.map((record) => record.id)).toEqual([
       snapshot.record.id,
-      sharedSkillId(library.library_id, "gamma"),
+      skillIdentity(library.library_id, "gamma"),
     ])
     expect(expired.source).toBe("notion")
     expect(expired.coverage.exhaustive).toBe(true)
@@ -764,12 +493,14 @@ describe("shared library Views metadata", () => {
     f.status({ type: "incomplete", incomplete_reason: "query_result_limit_reached" })
     f.clear()
     const failed = await f.run(
-      Effect.flip(viewCatalog({ database: db, view: viewA, refresh: true })),
+      Effect.flip(viewCatalog({ library: library.library_id, view: viewA, refresh: true })),
     )
     expect(failed.code).toBe("VIEW_INCOMPLETE")
     assertMetadataOnly(f)
     f.clear()
-    const retained = await f.run(viewCatalog({ database: db, view: viewA, offline: true }))
+    const retained = await f.run(
+      viewCatalog({ library: library.library_id, view: viewA, offline: true }),
+    )
     expect(retained.records).toEqual(expired.records)
     expect(retained.fetched_at).toBe(expired.fetched_at)
     const historical = await f.base.run(readSkill(ref, { offline: true }))

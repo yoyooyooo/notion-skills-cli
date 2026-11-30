@@ -21,9 +21,6 @@ export const NOTION_ADMISSION_BUDGET_MS = 5 * 60_000
 export const NOTION_QUEUE_LIMIT = 256
 const requestIntervalMs = 350
 const leaseMs = 2_000
-const agingMs = 15_000
-
-export type RequestPriority = "foreground" | "required" | "prefetch"
 /** Delay policy only; the transport remains the single owner of retry attempts. */
 export const notionRetryDelay = (input: {
   readonly attempt: number
@@ -48,10 +45,7 @@ export type RequestScheduleOptions = {
   readonly workspace?: string | null
   readonly apiOrigin?: string
   readonly endpoint?: string
-  readonly priority?: RequestPriority
   readonly queueBudgetMs?: number
-  /** Additional prefetch-only rate lane. Foreground requests do not wait on this lane. */
-  readonly rateShare?: number
   /** Actual sleep intervals only; includes partial waits interrupted by cancellation. */
   readonly onWait?: (started: bigint, ended: bigint) => void
 }
@@ -60,16 +54,13 @@ type PendingRequest = {
   readonly id: string
   readonly lane: string
   readonly created: number
-  readonly priority: number
   readonly limit: number
 }
 type ClaimContext = {
   readonly scopes: readonly ScopeBudget[]
   readonly pending: PendingRequest
 }
-type Admission =
-  | { readonly admitted: true }
-  | { readonly admitted: false; readonly at: number; readonly deferred?: "foreground_pending" }
+type Admission = { readonly admitted: true } | { readonly admitted: false; readonly at: number }
 
 export interface RequestScheduleState {
   /** Claim only a slot which is due now; never reserve a future send. */
@@ -136,11 +127,6 @@ function scopesFor(credential: string, interval: number, options: RequestSchedul
       key: JSON.stringify(["endpoint", origin, options.connection ?? credential, options.endpoint]),
       interval: options.endpoint === "POST data-source-query" ? interval : 0,
     })
-  if (options.priority === "prefetch")
-    scopes.push({
-      key: JSON.stringify(["prefetch", origin, options.connection ?? credential]),
-      interval: Math.ceil(interval / (options.rateShare ?? 0.1)),
-    })
   return scopes
 }
 
@@ -173,14 +159,7 @@ const queueFull = (limit: number) =>
     queue_limit: limit,
   })
 
-const prefetchDeferred = () =>
-  fail("NOTION_PREFETCH_DEFERRED", "Prefetch stopped because a foreground request is waiting.", {
-    phase: "input_rejected",
-    deferred: true,
-    reason: "foreground_pending",
-  })
-
-/** A short local priority queue plus the driver's cross-process queue. No worker,
+/** A short local FIFO queue plus the driver's cross-process queue. No worker,
  * timer or permit survives its owner. The SQL driver leases only queue positions.
  */
 export const makeRequestScheduler = (
@@ -192,14 +171,10 @@ export const makeRequestScheduler = (
     const maxQueued = settings.maxQueued ?? NOTION_QUEUE_LIMIT
     const pending = new Map<string, PendingRequest>()
     const networkBlocked = new Set<string>()
-    const score = (request: PendingRequest, now: number) =>
-      Math.max(0, request.priority - Math.floor((now - request.created) / agingMs))
-    const first = (lane: string, now: number) =>
+    const first = (lane: string) =>
       [...pending.values()]
         .filter((entry) => entry.lane === lane && !networkBlocked.has(entry.id))
-        .sort(
-          (left, right) => score(left, now) - score(right, now) || left.created - right.created,
-        )[0]?.id
+        .sort((left, right) => left.created - right.created)[0]?.id
 
     function schedule<A, E, R>(
       credential: string,
@@ -210,19 +185,6 @@ export const makeRequestScheduler = (
     ): Effect.Effect<A, E | SkillsError, R> {
       return Effect.suspend(() =>
         Effect.gen(function* () {
-          if (
-            options.rateShare !== undefined &&
-            (options.priority !== "prefetch" ||
-              !Number.isFinite(options.rateShare) ||
-              options.rateShare <= 0 ||
-              options.rateShare > 1)
-          )
-            return yield* Effect.fail(
-              fail(
-                "CONFIG_ERROR",
-                "Prefetch rate share must be greater than zero and at most one.",
-              ),
-            )
           const scopes = scopesFor(credential, interval, options)
           const lane = JSON.stringify([options.apiOrigin ?? "", options.connection ?? credential])
           const queueBudget = options.queueBudgetMs ?? NOTION_ADMISSION_BUDGET_MS
@@ -237,7 +199,6 @@ export const makeRequestScheduler = (
             id: randomUUID(),
             lane,
             created: yield* Clock.currentTimeMillis,
-            priority: options.priority === "prefetch" ? 2 : 0,
             limit: maxQueued,
           }
           let renewAt = ticket.created + leaseMs / 2
@@ -279,17 +240,9 @@ export const makeRequestScheduler = (
                   }
                   const take = Effect.gen(function* () {
                     const current = yield* Clock.currentTimeMillis
-                    if (
-                      ticket.priority > 0 &&
-                      [...pending.values()].some(
-                        (entry) =>
-                          entry.lane === lane && entry.id !== ticket.id && entry.priority === 0,
-                      )
-                    )
-                      return yield* Effect.fail(prefetchDeferred())
                     if (networkBlocked.delete(ticket.id) && state.blocked)
                       yield* state.blocked(ticket.id, false)
-                    if (first(lane, current) !== ticket.id)
+                    if (first(lane) !== ticket.id)
                       return { kind: "wait", at: current + 25 } as const
                     // Semaphore acquisition might have waited for another HTTP request.
                     if ((yield* Clock.monotonicTimeNanos) >= deadline)
@@ -299,8 +252,6 @@ export const makeRequestScheduler = (
                       pending: ticket,
                     })
                     if (!decision.admitted) {
-                      if (decision.deferred === "foreground_pending")
-                        return yield* Effect.fail(prefetchDeferred())
                       return { kind: "wait", at: decision.at } as const
                     }
                     // A shared driver removes the queue row in the same admission
@@ -436,12 +387,21 @@ export const makeSqliteRequestScheduler = (
     const sql = Context.get(context, SqlClient.SqlClient)
     yield* fs.chmod(filename, 0o600)
     yield* sql`CREATE TABLE IF NOT EXISTS request_schedule (credential TEXT PRIMARY KEY, next_start_ms REAL NOT NULL, cooldown_until_ms REAL NOT NULL)`
-    yield* sql`CREATE TABLE IF NOT EXISTS request_waiters (id TEXT PRIMARY KEY, lane TEXT NOT NULL, priority INTEGER NOT NULL, created_ms REAL NOT NULL, lease_until_ms REAL NOT NULL, network_blocked INTEGER NOT NULL DEFAULT 0)`
+    yield* sql`CREATE TABLE IF NOT EXISTS request_waiters (id TEXT PRIMARY KEY, lane TEXT NOT NULL, created_ms REAL NOT NULL, lease_until_ms REAL NOT NULL, network_blocked INTEGER NOT NULL DEFAULT 0)`
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const columns = yield* sql<{ name: string }>`PRAGMA table_info(request_waiters)`
-        if (!columns.some((column) => column.name === "network_blocked"))
-          yield* sql`ALTER TABLE request_waiters ADD COLUMN network_blocked INTEGER NOT NULL DEFAULT 0`
+        const expected = ["id", "lane", "created_ms", "lease_until_ms", "network_blocked"]
+        if (
+          columns.length !== expected.length ||
+          columns.some((column) => !expected.includes(column.name))
+        )
+          return yield* Effect.fail(
+            fail(
+              "STATE_CUTOVER_REQUIRED",
+              "The request queue schema requires an explicit offline cutover.",
+            ),
+          )
       }),
     )
     yield* sql`CREATE INDEX IF NOT EXISTS request_waiters_lane ON request_waiters(lane,lease_until_ms)`
@@ -454,8 +414,8 @@ export const makeSqliteRequestScheduler = (
         yield* sql`DELETE FROM request_waiters WHERE lease_until_ms<=${current}`
         const rows = yield* sql<{
           id: string
-        }>`INSERT INTO request_waiters (id,lane,priority,created_ms,lease_until_ms)
-      SELECT ${entry.id},${entry.lane},${entry.priority},${entry.created},${current + leaseMs}
+        }>`INSERT INTO request_waiters (id,lane,created_ms,lease_until_ms)
+      SELECT ${entry.id},${entry.lane},${entry.created},${current + leaseMs}
       WHERE (SELECT COUNT(*) FROM request_waiters WHERE lane=${entry.lane} AND id!=${entry.id})<${entry.limit}
       ON CONFLICT(id) DO UPDATE SET lease_until_ms=${current + leaseMs} RETURNING id`
         if (rows.length !== 1) return yield* Effect.fail(queueFull(entry.limit))
@@ -480,21 +440,10 @@ export const makeSqliteRequestScheduler = (
                 const scopes = claim?.scopes ?? [{ key: credential, interval }]
                 if (claim) {
                   yield* enqueue(claim.pending, current)
-                  if (claim.pending.priority > 0) {
-                    const foreground = yield* sql<{ id: string }>`SELECT id FROM request_waiters
-                      WHERE lane=${claim.pending.lane} AND lease_until_ms>${current}
-                      AND priority=0 AND id!=${claim.pending.id} LIMIT 1`
-                    if (foreground.length > 0)
-                      return {
-                        admitted: false,
-                        at: current,
-                        deferred: "foreground_pending",
-                      } as const
-                  }
                   const next = yield* sql<{
                     id: string
                   }>`SELECT id FROM request_waiters WHERE lane=${claim.pending.lane} AND lease_until_ms>${current} AND network_blocked=0
-          ORDER BY MAX(0,priority-CAST((${current}-created_ms)/${agingMs} AS INTEGER)),created_ms,rowid LIMIT 1`
+          ORDER BY created_ms,rowid LIMIT 1`
                   if (next[0]?.id !== claim.pending.id)
                     return { admitted: false, at: current + 25 } as const
                 }
@@ -509,9 +458,18 @@ export const makeSqliteRequestScheduler = (
                 if (rows.length !== 1 || typeof at !== "number" || !Number.isFinite(at))
                   return yield* Effect.fail(schedulerError(undefined))
                 if (at > current) return { admitted: false, at } as const
-                for (const scope of scopes)
-                  yield* sql`UPDATE request_schedule SET next_start_ms=${current + scope.interval} WHERE credential=${scope.key}`
                 if (claim) yield* sql`DELETE FROM request_waiters WHERE id=${claim.pending.id}`
+                const intervals = sql.join(
+                  " ",
+                  false,
+                )(scopes.map((scope) => sql`WHEN ${scope.key} THEN ${scope.interval}`))
+                // Preparation must not consume the next request's interval. Keep the
+                // freshly sampled budget update as the transaction's final write.
+                const admittedAt = Math.max(current, yield* Clock.currentTimeMillis)
+                yield* sql`UPDATE request_schedule SET next_start_ms=${admittedAt} + CASE credential ${intervals} END WHERE ${sql.in(
+                  "credential",
+                  scopes.map((scope) => scope.key),
+                )}`
                 return { admitted: true } as const
               }),
             ),

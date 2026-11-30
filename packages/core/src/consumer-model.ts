@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { ConsumptionEffectsSchema } from "./consumption-effects.ts"
 import {
   PrepareBindingSchema,
   PrepareFailureSchema,
@@ -8,7 +9,7 @@ import {
 } from "./graph-prepare-model.ts"
 import { SnapshotSchema } from "./model.ts"
 
-export const CONSUMER_CONTRACT_VERSION = 1
+export const CONSUMER_CONTRACT_VERSION = 2
 export const SOURCE_IDENTITY_COMPILER = "source-identity/v1"
 
 /** Versioned boundary input. Nonempty requestedFiles is reserved, not silently ignored. */
@@ -29,14 +30,11 @@ export const VerifiedManifestSchema = Schema.Struct({
   complete: Schema.Literal(true),
   scope: PrepareBindingSchema.fields.scope,
   snapshot_id: PrepareBindingSchema.fields.snapshot_id,
-  historical_snapshot_id: SnapshotSchema.fields.historical_snapshot_id,
   version_id: PrepareBindingSchema.fields.version_id,
   record: SnapshotSchema.fields.record,
   entrypoint: SnapshotSchema.fields.entrypoint,
   files: SnapshotSchema.fields.files,
   file_bindings: SnapshotSchema.fields.file_bindings,
-  // This describes upstream source provenance, not a model-context compiler.
-  source_projection: SnapshotSchema.fields.source_projection,
 })
 export type VerifiedManifest = typeof VerifiedManifestSchema.Type
 
@@ -44,6 +42,11 @@ const Positive = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))
 const Sha = PrepareBindingSchema.fields.body_sha256
 export const ConsumeEntrySchema = Schema.Struct({
   id: PreparedNodeSchema.fields.id,
+  local: Schema.Struct({
+    artifact_id: PrepareBindingSchema.fields.snapshot_id,
+    directory: Schema.String,
+    entry_path: Schema.String,
+  }),
   manifest: VerifiedManifestSchema,
   manifest_sha256: Sha,
   source_body: Schema.Struct({
@@ -74,6 +77,7 @@ export type ConsumeEntry = typeof ConsumeEntrySchema.Type
 export const ConsumeReadySchema = Schema.Struct({
   version: Schema.Literal(CONSUMER_CONTRACT_VERSION),
   status: Schema.Literal("ready"),
+  effects: Schema.optional(ConsumptionEffectsSchema),
   preparation: PrepareReadySchema,
   entries: Schema.Array(ConsumeEntrySchema),
   export: Schema.Struct({ status: Schema.Literal("not_requested") }),
@@ -86,11 +90,13 @@ export const ConsumeResultSchema = Schema.Union([
   Schema.Struct({
     version: Schema.Literal(CONSUMER_CONTRACT_VERSION),
     status: Schema.Literal("failed"),
+    effects: Schema.optional(ConsumptionEffectsSchema),
     error: PrepareFailureSchema,
   }),
   Schema.Struct({
     version: Schema.Literal(CONSUMER_CONTRACT_VERSION),
     status: Schema.Literal("cancelled"),
+    effects: Schema.optional(ConsumptionEffectsSchema),
     reason: Schema.Literal("interrupted"),
   }),
 ])
