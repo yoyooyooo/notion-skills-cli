@@ -121,7 +121,7 @@
     "packages/core/test/shared-source-registration-compat.test.ts": "e83c9872f9ab4425ce7c1ee33295296ff98b12202511ea97bb3faed8d922d442",
     "packages/core/src/upstream-source.ts": "35a68d3a05aa5d92e92bfada7b82dfcf13f4b058e875e1d5e13690748651f387",
     "packages/core/src/portable.ts": "6691c58eb2a55f108bcc907cff640ca7587afaa429aec55c86c0b7d124f22b49",
-    "packages/cli/src/sdk.ts": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
+    "packages/cli/src/sdk.ts": "21a9935892742a04fe579a7dafa64aeb0efb09a5d5400932c84d4ea2ebb1ca4c",
     "packages/core/test/shared-source-directory.test.ts": "4b3d600ed4d25112f63d6647a5d0323f74b07b9b5cfedce4437b3124ce385c23",
     "packages/core/test/source-git-runtime.test.ts": "2687b96d0bfba82ed3f5f454454ae50d84e5aad90f4fe694c2b1a136a8f02165",
     "packages/core/src/local-distribution.ts": "93c8fcb43b45c0ed120a3e669f6b4833c8dfee1df17172174ce9c36597f371b6",
@@ -130,13 +130,13 @@
     "packages/core/src/default-context-veto.ts": "dd46de884a30c1219e2cc7b0c56b6318400d95ba0a90548be5bc72224220033a",
     "packages/core/test/local-distribution.node.test.ts": "7100f909100caea4f5b0fbf01299e1ea4ee2e1c6f93c3fb7a0a3caff73815c30",
     "packages/core/test/target-observer.test.ts": "ef88ff7d70d2d6c02e22ed322cc45eef765db290beb139a32321fcd5a1756b82",
-    "packages/cli/src/consumer-service.ts": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
+    "packages/cli/src/consumer-service.ts": "9258394ff1cd7c01e46729b2b8bd1cac9513767087dc4480625a292fd1b03d61",
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
     "packages/cli/src/consumer-service-paths.ts": "2564039a373f5a329c926f6e630d42031833f54bb7ce00d7ca2fa589468cb2fd",
     "packages/cli/src/consumer-handoff.ts": "2c2e819844902443cadbe249646b36b71efe61b900f9a82f835afece39b39701",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/src/operation-runtime.ts": "288532d2eeb3b52d599cb87dfaf825d1e9efa57fe0d7f79a7fe04381e543c0b6",
-    "packages/cli/test/consumer-service.node.test.ts": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621",
+    "packages/cli/test/consumer-service.node.test.ts": "3f0eaec0dc218cfe28565a9365d9290a5864253d028a89458749e44b62af6078",
     "scripts/formal_mutation_result.py": "188d345146765189591c7d1bd7e8265a244b294d606dda61214a5bdf222e8c85",
     "scripts/formal-runner-contract.test.mjs": "72922664700313ffa1693d88b130e2e86c56763bf2b5bb090c06819cb22149c0",
     "packages/cli/test/consumer-service-client.node.test.ts": "932ea69fc3d94eb212cbf21d29f309360db71bb033a8bfadc374243e4fd02cfd",
@@ -3365,5 +3365,54 @@
       }
     ],
     "scope": "The existing controlled consumer fixture now rejects a missing or relative scheduler root before importing the client or spawning a process. This closes an actual isolation gap in two installed-package verification callers, which now explicitly pass their owned scheduler. The existing fixture regression observes actual child_process.spawn and proves both invalid inputs start zero children. All current fixture callers were checked for the explicit root. Production service scheduling, queue ownership, request guards, finite models, cases, rule inventories and mutations are unchanged. These exact file hashes bind reviewed fixture source and concrete isolation regressions; they do not claim a new finite-model property or inherit an earlier CI result."
+  },
+  "ah1370_local_selection_metrics_review": {
+    "reviewed_from": "78899fb9c5fb494a49ff5559dd2a837b5b47bb8a",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/sdk.ts",
+        "before": "8efd97b5c99425015b10252f721ec033ed920c804bb4c40240f0b4e6031f8ea6",
+        "after": "21a9935892742a04fe579a7dafa64aeb0efb09a5d5400932c84d4ea2ebb1ca4c"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "78f0e73696fa8e0b517ad2d62279345b6e124522845647a904c3a2326dc92621",
+        "after": "6e21fafb85c576d0d8921a4dc280041b14525e884a277c252584916a84c04dd5"
+      }
+    ],
+    "scope": "The two public local selection commit/release functions report the existing zero-request metrics snapshot once in finally after the unchanged Store operation settles, including rejection. The current serviceSync producer reports null once in finally because its shared daemon observation and preparation work has no per-invocation request attribution; it does not claim zero remote work. Return values, errors, reservation/pin transitions, GC barriers, IPC protocol and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression checks successful and failed local calls, callback counts and zero HTTP/IPC. The existing real-daemon and installed-package cases check successful sync and SERVICE_UNAVAILABLE failure, each with exactly one null callback. This updates only reviewed source and regression-test input identities; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
+  },
+  "ah1370_status_pending_cleanup_review": {
+    "reviewed_from": "affcd85d92041019759b44ab8f123b8d9589fb27",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
+        "after": "73952a0f898b9824e623fc22d349462c25333e217b770a62a72c6d90bf63aa6b"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "6e21fafb85c576d0d8921a4dc280041b14525e884a277c252584916a84c04dd5",
+        "after": "d1ae760e5f4fbc5990abe149532c3366f9eca5eab7015f9021d9afb8b7f0e5c7"
+      }
+    ],
+    "scope": "The existing atomic configuration/status writer removes only the UUID pending file it acquired with open(wx) when write, fsync, close or rename fails. Open failures stay outside cleanup; after rename succeeds, parent-directory fsync/close remains outside cleanup and the published target is never removed. Cleanup failure does not replace the original publication error. The real filesystem/independent-daemon regression preserves an obstructing directory and another UUID pending file, observes repeated EISDIR without owned-pending growth, restores publication in the same process, and waits for the existing lifetime lock release after public stop before final fixture close. Socket disappearance alone is not a drained-shutdown proof. The retained independent red evidence records six completed failures with nonempty pending files; its later zero-byte item during fixture signal/disconnect is not claimed as a seventh completed rename failure. This is a concrete producer-bounds and filesystem-cleanup obligation, not a claim of zero residual bytes under every disk fault or forced crash. Request scheduling, D/serving/V, references, service state transitions, auth/search guards, finite models, rules, cases and mutation targets are unchanged. Existing modeled-source input identities and this review are the only formal-mapping changes."
+  },
+  "ah1370_stopped_observation_review": {
+    "reviewed_from": "affcd85d92041019759b44ab8f123b8d9589fb27",
+    "follows_review": "ah1370_status_pending_cleanup_review",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "73952a0f898b9824e623fc22d349462c25333e217b770a62a72c6d90bf63aa6b",
+        "after": "9258394ff1cd7c01e46729b2b8bd1cac9513767087dc4480625a292fd1b03d61"
+      },
+      {
+        "path": "packages/cli/test/consumer-service.node.test.ts",
+        "before": "d1ae760e5f4fbc5990abe149532c3366f9eca5eab7015f9021d9afb8b7f0e5c7",
+        "after": "3f0eaec0dc218cfe28565a9365d9290a5864253d028a89458749e44b62af6078"
+      }
+    ],
+    "scope": "The existing observe function rechecks stopped after configuration read before accepting the candidate or starting catalog work, and after catalog allSettled before launching Default installation. A stopped observation neither replaces serviceError nor schedules persistence, collection, or another timer; after an already-started persistence completes it rechecks stopped before scheduling collection or a timer. Already-started jobs remain under the existing stop cancellation and drain path. Stop does not wait for an indefinitely blocked configuration read. The real-process regression gates the second exact configuration read, requires public stop, actual owner.sqlite BEGIN IMMEDIATE success, and runConsumerService return before releasing either a valid or malformed configuration. Both late results leave localhost request count zero and final status bytes/mtime unchanged. This gated-read red/green regression and the independent same-mechanism probe establish a concrete OS/service-boundary obligation; changing source hashes is not a new finite-model proof. LocalDistribution.NoLatePublication still covers Default/Requires target generations, ReferenceHandoff still covers candidates and pins, and CurrentLifecycle still covers management operation ownership. None directly models daemon stopped or the service lifetime lock. Finite models, rules, cases, mutation targets, request scheduling, and auth/search protocols are unchanged."
   }
 }

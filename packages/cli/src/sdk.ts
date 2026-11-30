@@ -536,23 +536,35 @@ export async function reserveLocalSelection(
     artifacts: input.artifacts,
   })
 }
-export function commitLocalSelection(
+export async function commitLocalSelection(
   input: { readonly instance_id: string; readonly reservation_id: string },
   options: OperationOptions = {},
 ) {
-  return distribution(options).commit(input)
+  try {
+    return await distribution(options).commit(input)
+  } finally {
+    options.onRequestMetrics?.(zero(options))
+  }
 }
-export function releaseLocalSelection(
+export async function releaseLocalSelection(
   input: { readonly instance_id: string; readonly reservation_id?: string },
   options: OperationOptions = {},
 ) {
-  return distribution(options).release(input)
+  try {
+    return await distribution(options).release(input)
+  } finally {
+    options.onRequestMetrics?.(zero(options))
+  }
 }
-export function serviceSync(
+export async function serviceSync(
   input: { readonly library?: string } = {},
   options: OperationOptions = {},
 ) {
-  return consumerServiceRequest("sync", input, options)
+  try {
+    return await consumerServiceRequest("sync", input, options)
+  } finally {
+    options.onRequestMetrics?.(null)
+  }
 }
 export function serviceStatus(options: OperationOptions = {}) {
   return consumerServiceRequest("status", {}, options)

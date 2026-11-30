@@ -21,18 +21,25 @@ import { nativeGraphFixture } from "../../core/test/graph-prepare-live-fixture.t
 import { librarySchemaResponse } from "../../core/test/library-schema-fixture.ts"
 import { currentLibrary, currentSnapshotFixture } from "../../core/test/shared-current-fixture.ts"
 import * as sdk from "../src/sdk.ts"
+import { consumerServiceRequest } from "../src/consumer-service-client.ts"
+import { writeConsumerServiceConfiguration } from "../src/consumer-service.ts"
 import {
   consumerServicePaths,
   serviceCredentialFingerprint,
 } from "../src/consumer-service-paths.ts"
 
-const { startSdkSourceFixture } = await import(
+const { startSdkSourceFixture, startSdkConsumerService } = await import(
   new URL("../../../scripts/sdk-source-fixture.mjs", import.meta.url).href
 )
 const lazyPath = "scripts/read-only.sh"
 const lazyBytes = new TextEncoder().encode("#!/bin/sh\nprintf 'service-owned immutable bytes\\n'\n")
 const lazyHash = createHash("sha256").update(lazyBytes).digest("hex")
-async function sample(defaultContext = true, concurrency = 2, lazy = false) {
+async function sample(
+  defaultContext = true,
+  concurrency = 2,
+  lazy = false,
+  consumerOptions: { entrypoint?: string } = {},
+) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "ntn-service-"))
   const current = lazy ? currentSnapshotFixture({ fileCount: 1 }) : undefined
   if (current) await current.resource(0, lazyPath, lazyBytes, "100755")
@@ -96,7 +103,7 @@ async function sample(defaultContext = true, concurrency = 2, lazy = false) {
     }),
     { mode: 0o600 },
   )
-  const service = await source.startConsumer(env)
+  const service = await source.startConsumer(env, consumerOptions)
   const target = fileRef(skillIdentity(library.library_id, lazy ? "demo" : "a"), "SKILL.md")
   return { root, f, source, options, library, service, target }
 }
@@ -105,6 +112,214 @@ const ready = (value: sdk.ConsumeResult) => {
   if (value.status !== "ready") throw new Error("Preparation was not ready")
   return value
 }
+
+test("failed atomic service writes clean only their own pending files and recover", async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "ntn-service-status-failure-"))
+  const env = {
+    PATH: process.env.PATH,
+    NTN_SKILLS_HOME: join(root, "state"),
+    NTN_SKILLS_CONFIG_HOME: join(root, "config"),
+    NTN_SKILLS_CACHE_HOME: join(root, "cache"),
+    NTN_SKILLS_SCHEDULER_ROOT: join(root, "scheduler"),
+  }
+  const configuration = {
+    version: 1 as const,
+    libraries: [],
+    observe_interval_ms: 1000,
+    preparation_concurrency: 1,
+  }
+  const blockedConfig = join(root, "blocked-config")
+  const configTarget = join(blockedConfig, "consumer-service.json")
+  const configForeign = "consumer-service.json." + randomUUID() + ".pending"
+  await mkdir(configTarget, { recursive: true })
+  await writeFile(join(configTarget, "sentinel"), "keep config directory")
+  await writeFile(join(blockedConfig, configForeign), "keep unrelated pending")
+  await expect(
+    writeConsumerServiceConfiguration(configuration, {
+      ...env,
+      NTN_SKILLS_CONFIG_HOME: blockedConfig,
+    }),
+  ).rejects.toMatchObject({ code: "EISDIR", syscall: "rename" })
+  expect((await readdir(blockedConfig)).filter((name) => name.endsWith(".pending"))).toEqual([
+    configForeign,
+  ])
+  expect(await readFile(join(configTarget, "sentinel"), "utf8")).toBe("keep config directory")
+  expect(await readFile(join(blockedConfig, configForeign), "utf8")).toBe("keep unrelated pending")
+
+  await writeConsumerServiceConfiguration(configuration, env)
+  const paths = consumerServicePaths(env)
+  const statusPath = join(paths.serviceRoot, "status.json")
+  const foreignPending = "status.json." + randomUUID() + ".pending"
+  await mkdir(statusPath, { recursive: true })
+  await writeFile(join(statusPath, "sentinel"), "keep status directory")
+  await writeFile(join(paths.serviceRoot, foreignPending), "keep unrelated pending")
+  const service = await startSdkConsumerService(env)
+  try {
+    await expect
+      .poll(() => service.stderr().split("EISDIR").length - 1, { timeout: 5000 })
+      .toBeGreaterThanOrEqual(4)
+    await expect
+      .poll(
+        async () => (await readdir(paths.serviceRoot)).filter((name) => name.endsWith(".pending")),
+        { timeout: 2000 },
+      )
+      .toEqual([foreignPending])
+    expect(await readFile(join(statusPath, "sentinel"), "utf8")).toBe("keep status directory")
+    expect(await readFile(join(paths.serviceRoot, foreignPending), "utf8")).toBe(
+      "keep unrelated pending",
+    )
+    expect(property(await sdk.serviceStatus({ env })).pid).toBe(service.pid)
+
+    const retainedDirectory = join(paths.serviceRoot, "blocked-status-retained")
+    await rename(statusPath, retainedDirectory)
+    await expect
+      .poll(async () => JSON.parse(await readFile(statusPath, "utf8")).pid, { timeout: 5000 })
+      .toBe(service.pid)
+    const published = JSON.parse(await readFile(statusPath, "utf8"))
+    expect(published.configuration).toEqual(configuration)
+    expect(published.active).toBe(0)
+    expect(await readFile(join(retainedDirectory, "sentinel"), "utf8")).toBe(
+      "keep status directory",
+    )
+
+    const { DatabaseSync } = await import("node:sqlite")
+    const owner = new DatabaseSync(join(paths.serviceRoot, "owner.sqlite"))
+    try {
+      expect(() => owner.exec("BEGIN IMMEDIATE")).toThrow("database is locked")
+      await consumerServiceRequest("stop", {}, { env })
+      // server.close() unlinks the socket before stop's final persistence. The
+      // lifetime lock is released only after that write has completed.
+      await expect
+        .poll(
+          () => {
+            try {
+              owner.exec("BEGIN IMMEDIATE; ROLLBACK;")
+              return true
+            } catch (error) {
+              if (property(error).errcode !== 5) throw error
+              return false
+            }
+          },
+          { timeout: 5000 },
+        )
+        .toBe(true)
+    } finally {
+      owner.close()
+    }
+    await service.close()
+    expect(service.stopped).toBe(true)
+    expect((await readdir(paths.serviceRoot)).filter((name) => name.endsWith(".pending"))).toEqual([
+      foreignPending,
+    ])
+    expect(await readFile(join(paths.serviceRoot, foreignPending), "utf8")).toBe(
+      "keep unrelated pending",
+    )
+  } finally {
+    await service.close()
+  }
+}, 20000)
+
+test.each(["valid", "invalid"] as const)(
+  "a stopped service rejects a late %s configuration without starting or publishing work",
+  async (outcome) => {
+    const gate = await mkdtemp(join(await realpath(tmpdir()), "ntn-service-late-config-"))
+    const entrypoint = join(gate, "gated-entry.mjs")
+    await writeFile(
+      entrypoint,
+      [
+        'import fs from "node:fs/promises";',
+        'import { syncBuiltinESMExports } from "node:module";',
+        'import { join } from "node:path";',
+        "const gate = " + JSON.stringify(gate) + ";",
+        'const config = join(process.env.NTN_SKILLS_CONFIG_HOME, "consumer-service.json");',
+        "const read = fs.readFile.bind(fs), write = fs.writeFile.bind(fs);",
+        "let configurationReads = 0;",
+        "fs.readFile = async function(path, ...args) {",
+        "  if (String(path) === config && ++configurationReads === 2) {",
+        '    await write(join(gate, "blocked"), "blocked");',
+        "    const deadline = Date.now() + 15000;",
+        "    for (;;) {",
+        '      try { await read(join(gate, "release")); break; }',
+        '      catch (error) { if (error.code !== "ENOENT") throw error; }',
+        '      if (Date.now() > deadline) throw new Error("Private configuration gate timed out");',
+        "      await new Promise(resolve => setTimeout(resolve, 25));",
+        "    }",
+        '    await write(join(gate, "released"), "released");',
+        "  }",
+        "  return read(path, ...args);",
+        "};",
+        "syncBuiltinESMExports();",
+        "const { runConsumerService } = await import(" +
+          JSON.stringify(new URL("../src/consumer-service.ts", import.meta.url).href) +
+          ");",
+        "await runConsumerService(process.env);",
+        'await write(join(gate, "returned"), "returned");',
+      ].join("\n"),
+      { mode: 0o600 },
+    )
+    const c = await sample(false, 1, false, { entrypoint })
+    try {
+      await expect
+        .poll(() => readFile(join(gate, "blocked"), "utf8"), { timeout: 3000 })
+        .toBe("blocked")
+      expect(c.source.requests).toHaveLength(0)
+      const paths = consumerServicePaths(c.options.env)
+      const { DatabaseSync } = await import("node:sqlite")
+      const owner = new DatabaseSync(join(paths.serviceRoot, "owner.sqlite"))
+      try {
+        expect(() => owner.exec("BEGIN IMMEDIATE")).toThrow("database is locked")
+        await consumerServiceRequest("stop", {}, c.options)
+        await expect
+          .poll(
+            () => {
+              try {
+                owner.exec("BEGIN IMMEDIATE; ROLLBACK;")
+                return true
+              } catch (error) {
+                if (property(error).errcode !== 5) throw error
+                return false
+              }
+            },
+            { timeout: 3000 },
+          )
+          .toBe(true)
+      } finally {
+        owner.close()
+      }
+      await expect
+        .poll(() => readFile(join(gate, "returned"), "utf8"), { timeout: 3000 })
+        .toBe("returned")
+      const statusPath = join(paths.serviceRoot, "status.json")
+      const finalStatus = await readFile(statusPath)
+      const finalMtime = (await stat(statusPath)).mtimeMs
+      await writeFile(
+        paths.configuration,
+        outcome === "invalid"
+          ? "{"
+          : JSON.stringify({
+              version: 1,
+              libraries: [c.library.library_id],
+              observe_interval_ms: 1000,
+              preparation_concurrency: 1,
+            }),
+      )
+      await writeFile(join(gate, "release"), "release")
+      await expect
+        .poll(() => readFile(join(gate, "released"), "utf8"), { timeout: 3000 })
+        .toBe("released")
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      expect(c.source.requests).toHaveLength(0)
+      expect(await readFile(statusPath)).toEqual(finalStatus)
+      expect((await stat(statusPath)).mtimeMs).toBe(finalMtime)
+      expect(
+        (await readdir(paths.serviceRoot)).filter((name) => name.endsWith(".pending")),
+      ).toEqual([])
+    } finally {
+      await c.source.close()
+    }
+  },
+  20000,
+)
 
 test("the service enforces foreground deadline and authorization capability at the wire boundary", async () => {
   const c = await sample(false)
@@ -196,8 +411,14 @@ test("the service enforces foreground deadline and authorization capability at t
 test("one service installs complete Defaults, keeps zero-change storage stable and survives offline consumption", async () => {
   const c = await sample()
   try {
-    const sync = property(await sdk.serviceSync({ library: c.library.library_id }, c.options))
+    const syncReports: unknown[] = []
+    const syncOptions = {
+      ...c.options,
+      onRequestMetrics: (metrics: unknown) => syncReports.push(metrics),
+    }
+    const sync = property(await sdk.serviceSync({ library: c.library.library_id }, syncOptions))
     expect(sync.results, JSON.stringify(sync)).toBeDefined()
+    expect(syncReports).toEqual([null])
     const view = await sdk.readLocalView(c.options)
     expect(view.entries).toHaveLength(1)
     const entry = view.entries[0]!
@@ -227,6 +448,10 @@ test("one service installs complete Defaults, keeps zero-change storage stable a
     expect(property(status.totals).total_requests).toBe(c.source.requests.length)
     await c.service.close()
     const beforeOffline = c.source.requests.length
+    await expect(
+      sdk.serviceSync({ library: c.library.library_id }, syncOptions),
+    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" })
+    expect(syncReports).toEqual([null, null])
     const result = ready(
       await sdk.consumeInstalled(
         {
