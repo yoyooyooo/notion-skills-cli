@@ -436,7 +436,7 @@
         },
         {
           "repository": "broker",
-          "command": "bun test packages/context-broker/scripts/completion.test.ts packages/context-broker/scripts/notion-consumption-tools.test.ts",
+          "command": "bun test packages/context-broker/scripts/skill-guidance.test.ts packages/context-broker/scripts/notion-consumption-tools.test.ts",
           "required_inputs": []
         },
         {
@@ -1447,7 +1447,7 @@
         },
         {
           "repository": "broker",
-          "command": "bun test packages/context-broker/scripts/completion.test.ts packages/context-broker/scripts/notion-consumption-tools.test.ts",
+          "command": "bun test packages/context-broker/scripts/skill-guidance.test.ts packages/context-broker/scripts/notion-consumption-tools.test.ts",
           "required_inputs": []
         },
         {
