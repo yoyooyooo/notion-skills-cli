@@ -12,7 +12,7 @@
     "packages/core/test/notion-mcp-credential-store.node.test.ts": "0b08a58f2a36f32bfc26804a53378947266dbdf29e3e29b7a9c7aff888eab5a3",
     "packages/core/src/local-locks.ts": "bcddcc5864cf7aa99c30094bdb5082bc571e936c2fc524628aa724358c3836be",
     "packages/cli/src/consumer-service-client.ts": "f8705040e345d9d1735df2050b539df366c6058e86c17e593717bfc23d651ce1",
-    "packages/cli/src/consumer-service.ts": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
+    "packages/cli/src/consumer-service.ts": "9258394ff1cd7c01e46729b2b8bd1cac9513767087dc4480625a292fd1b03d61",
     "packages/cli/src/service-operations.ts": "4cb34055a26ccf413ad24fc1a659fb528492d40bfb70b280517b03df5ad37f18",
     "packages/cli/src/sdk.ts": "21a9935892742a04fe579a7dafa64aeb0efb09a5d5400932c84d4ea2ebb1ca4c",
     "packages/cli/test/consumer-service-client.node.test.ts": "932ea69fc3d94eb212cbf21d29f309360db71bb033a8bfadc374243e4fd02cfd",
@@ -791,5 +791,28 @@
       }
     ],
     "scope": "The two public local selection commit/release functions report the existing zero-request metrics snapshot once in finally after the unchanged Store operation settles, including rejection. The current serviceSync producer reports null once in finally because its shared daemon observation and preparation work has no per-invocation request attribution; it does not claim zero remote work. Return values, errors, reservation/pin transitions, GC barriers, IPC protocol and remote/auth/search/cancellation guards are unchanged. The real SQLite SDK regression checks successful and failed local calls, callback counts and zero HTTP/IPC. The existing real-daemon and installed-package cases check successful sync and SERVICE_UNAVAILABLE failure, each with exactly one null callback. This updates only reviewed source and regression-test input identities; finite models, rules, configurations and mutation targets are unchanged. Metrics callback reporting is a concrete SDK observation obligation, not a new finite-model property or a claim that the formal suites have already rerun."
+  },
+  "ah1370_status_pending_cleanup_review": {
+    "reviewed_from": "affcd85d92041019759b44ab8f123b8d9589fb27",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "f483f186046ec1137fafbad6a682450951842ef2c4181d49da274ddb41a6a809",
+        "after": "73952a0f898b9824e623fc22d349462c25333e217b770a62a72c6d90bf63aa6b"
+      }
+    ],
+    "scope": "The existing atomic configuration/status writer removes only the UUID pending file it acquired with open(wx) when write, fsync, close or rename fails. Open failures stay outside cleanup; after rename succeeds, parent-directory fsync/close remains outside cleanup and the published target is never removed. Cleanup failure does not replace the original publication error. The real filesystem/independent-daemon regression preserves an obstructing directory and another UUID pending file, observes repeated EISDIR without owned-pending growth, restores publication in the same process, and waits for the existing lifetime lock release after public stop before final fixture close. Socket disappearance alone is not a drained-shutdown proof. The retained independent red evidence records six completed failures with nonempty pending files; its later zero-byte item during fixture signal/disconnect is not claimed as a seventh completed rename failure. This is a concrete producer-bounds and filesystem-cleanup obligation, not a claim of zero residual bytes under every disk fault or forced crash. Request scheduling, D/serving/V, references, service state transitions, auth/search guards, finite models, rules, cases and mutation targets are unchanged. Existing modeled-source input identities and this review are the only formal-mapping changes."
+  },
+  "ah1370_stopped_observation_review": {
+    "reviewed_from": "affcd85d92041019759b44ab8f123b8d9589fb27",
+    "follows_review": "ah1370_status_pending_cleanup_review",
+    "changed_files": [
+      {
+        "path": "packages/cli/src/consumer-service.ts",
+        "before": "73952a0f898b9824e623fc22d349462c25333e217b770a62a72c6d90bf63aa6b",
+        "after": "9258394ff1cd7c01e46729b2b8bd1cac9513767087dc4480625a292fd1b03d61"
+      }
+    ],
+    "scope": "The existing observe function rechecks stopped after configuration read before accepting the candidate or starting catalog work, and after catalog allSettled before launching Default installation. A stopped observation neither replaces serviceError nor schedules persistence, collection, or another timer; after an already-started persistence completes it rechecks stopped before scheduling collection or a timer. Already-started jobs remain under the existing stop cancellation and drain path. Stop does not wait for an indefinitely blocked configuration read. The real-process regression gates the second exact configuration read, requires public stop, actual owner.sqlite BEGIN IMMEDIATE success, and runConsumerService return before releasing either a valid or malformed configuration. Both late results leave localhost request count zero and final status bytes/mtime unchanged. This gated-read red/green regression and the independent same-mechanism probe establish a concrete OS/service-boundary obligation; changing source hashes is not a new finite-model proof. LocalDistribution.NoLatePublication still covers Default/Requires target generations, ReferenceHandoff still covers candidates and pins, and CurrentLifecycle still covers management operation ownership. None directly models daemon stopped or the service lifetime lock. Finite models, rules, cases, mutation targets, request scheduling, and auth/search protocols are unchanged."
   }
 }

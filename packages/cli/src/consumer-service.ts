@@ -107,12 +107,18 @@ async function writeAtomic(path: string, value: unknown) {
   const pending = path + "." + randomUUID() + ".pending"
   const file = await open(pending, "wx", 0o600)
   try {
-    await file.writeFile(JSON.stringify(value, null, 2) + "\n")
-    await file.sync()
-  } finally {
-    await file.close()
+    try {
+      await file.writeFile(JSON.stringify(value, null, 2) + "\n")
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    await rename(pending, path)
+  } catch (error) {
+    // Cleanup must not replace the publication error.
+    await unlink(pending).catch(() => {})
+    throw error
   }
-  await rename(pending, path)
   const directory = await open(dirname(path), "r")
   try {
     await directory.sync()
@@ -1151,24 +1157,31 @@ export async function runConsumerService(env: ServiceEnvironment = process.env) 
     const observe = async () => {
       if (stopped) return
       try {
-        configuration = await readConsumerServiceConfiguration(environment)
+        const nextConfiguration = await readConsumerServiceConfiguration(environment)
+        if (stopped) return
+        configuration = nextConfiguration
         serviceError = null
         const results = await Promise.allSettled(configuration.libraries.map(observeLibrary))
+        if (stopped) return
         for (const result of results)
           if (result.status === "fulfilled") void installDefaults(result.value).catch(() => {})
       } catch (error) {
-        serviceError = {
-          code: String(property(error).code ?? "SERVICE_OBSERVATION_FAILED"),
-          observed_at: Date.now(),
+        if (!stopped) {
+          serviceError = {
+            code: String(property(error).code ?? "SERVICE_OBSERVATION_FAILED"),
+            observed_at: Date.now(),
+          }
         }
       } finally {
-        await persist()
-        collectAfterWork()
         if (!stopped) {
-          timer = setTimeout(() => {
-            void observe()
-          }, configuration.observe_interval_ms)
-          timer.unref()
+          await persist()
+          if (!stopped) {
+            collectAfterWork()
+            timer = setTimeout(() => {
+              void observe()
+            }, configuration.observe_interval_ms)
+            timer.unref()
+          }
         }
       }
     }
